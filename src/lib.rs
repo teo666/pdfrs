@@ -509,6 +509,36 @@ impl PreviewDocument {
         let png = self.0.render_page(page, scale)?;
         Ok(Uint8Array::from(png.as_slice()))
     }
+
+    /// Renders `page` to raw pixels, RGBA, four bytes a pixel from the top
+    /// left, for a page shown at once: no PNG to encode and decode again
+    /// (`new ImageData(new Uint8ClampedArray(p.data.buffer), p.width, p.height)`
+    /// in a browser). Every pixel is opaque.
+    pub fn render_page_pixels(&self, page: u32, scale: f32) -> std::result::Result<PagePixels, JsValue> {
+        let (width, height, data) = self.0.render_pixels(page, scale)?;
+        Ok(PagePixels { width, height, data })
+    }
+}
+
+/// A page rendered to raw pixels by `PreviewDocument.render_page_pixels`.
+#[cfg(feature = "preview")]
+#[wasm_bindgen]
+pub struct PagePixels {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    data: Vec<u8>,
+}
+
+#[cfg(feature = "preview")]
+#[wasm_bindgen]
+impl PagePixels {
+    /// The pixels, RGBA, `width * height * 4` bytes (a copy out of the wasm memory).
+    #[wasm_bindgen(getter)]
+    pub fn data(&self) -> Uint8Array {
+        Uint8Array::from(self.data.as_slice())
+    }
 }
 
 /// Builds a one-page PDF with `file` (a JPEG) drawn on it. `options` is a JS

@@ -46,6 +46,7 @@ export type WorkerInitMessage =
  */
 export function collectTransferables(value: unknown): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer as Transferable];
+  if (typeof ImageBitmap !== "undefined" && value instanceof ImageBitmap) return [value];
   if (Array.isArray(value)) return value.flatMap(collectTransferables);
   return [];
 }

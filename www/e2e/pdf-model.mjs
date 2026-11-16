@@ -165,6 +165,101 @@ async function main() {
     [tenPagesBytes, photoJpgBytes],
   );
 
+  // --- A big document goes to only as many workers as the copy budget
+  // allows (here made small, so that a ten-page file counts as big): its
+  // bytes are sent that many times, every page still arrives, and a second
+  // document queued at the same time gets its own copies and isn't held up.
+  // Without the override a small file still spreads over the pool.
+  results["pool sends a big document to only as many workers as its copy budget allows"] = await page.evaluate(
+    async ([ten, four]) => {
+      const { PdfDocument } = window.__pdfModel;
+      const sent = () => window.__pdfrsPreviewBytesSent ?? 0;
+      try {
+        window.__pdfrsPreviewCopyBudget = ten.length * 2;
+        const doc = await PdfDocument.open(new Uint8Array(ten));
+        const before = sent();
+        const previews = await doc.getPreviews(0.31);
+        const twoCopies = sent() - before === 2;
+
+        window.__pdfrsPreviewCopyBudget = 1;
+        const a = await PdfDocument.open(new Uint8Array(ten));
+        const b = await PdfDocument.open(new Uint8Array(four));
+        const beforeBoth = sent();
+        const [pa, pb] = await Promise.all([a.getPreviews(0.32), b.getPreviews(0.32)]);
+        const oneEach = sent() - beforeBoth === 2;
+
+        delete window.__pdfrsPreviewCopyBudget;
+        const free = await PdfDocument.open(new Uint8Array(ten));
+        const beforeFree = sent();
+        await free.getPreviews(0.33);
+        const spread = (window.__pdfrsLastPreviewPoolSize ?? 0) < 3 || sent() - beforeFree >= 3;
+
+        return (
+          twoCopies &&
+          previews.length === 10 &&
+          previews.every((p) => p.png.length > 0) &&
+          oneEach &&
+          pa.length === 10 &&
+          pb.length === 4 &&
+          spread
+        );
+      } finally {
+        delete window.__pdfrsPreviewCopyBudget;
+      }
+    },
+    [tenPagesBytes, fourPagesBytes],
+  );
+
+  // --- getPageImage: a page as an ImageBitmap, from raw pixels (no PNG).
+  // Same size as the PNG at that scale and the same colours; the same
+  // bitmap the second time; the oldest closed once more than six are kept;
+  // and a new baseline draws the page again, closing what was drawn before.
+  results["getPageImage gives a cached ImageBitmap, closed when it goes stale or old"] = await page.evaluate(
+    async (bytes) => {
+      const { PdfDocument } = window.__pdfModel;
+      const doc = await PdfDocument.open(new Uint8Array(bytes));
+      const image = await doc.getPageImage(2, 0.5);
+      const fromPng = await createImageBitmap(new Blob([(await doc.getPreview(2, 0.5)).png], { type: "image/png" }));
+      const pixels = (bitmap) => {
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      };
+      const a = pixels(image.bitmap);
+      const b = pixels(fromPng);
+      let differ = 0;
+      for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 2) differ += 1;
+      const sameAsPng =
+        image.bitmap instanceof ImageBitmap &&
+        image.width === fromPng.width &&
+        image.height === fromPng.height &&
+        image.id === 2 &&
+        differ === 0;
+
+      const cached = (await doc.getPageImage(2, 0.5)).bitmap === image.bitmap;
+
+      for (const scale of [0.2, 0.25, 0.3, 0.35, 0.4, 0.45]) await doc.getPageImage(1, scale);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const oldestClosed = image.bitmap.width === 0;
+
+      const kept = await doc.getPageImage(1, 0.45);
+      await doc.addWatermark({ text: "COPIA" }, [3]);
+      const redrawn = await doc.getPageImage(1, 0.45);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const staleClosed = kept.bitmap.width === 0 && redrawn.bitmap !== kept.bitmap && redrawn.width > 0;
+
+      let missing = false;
+      try {
+        await doc.getPageImage(99, 0.5);
+      } catch {
+        missing = true;
+      }
+      return sameAsPng && cached && oldestClosed && staleClosed && missing;
+    },
+    fourPagesBytes,
+  );
+
   // --- A pool worker keeps a few documents, read once (PreviewDocument):
   // it lets go of the oldest ones as new ones come (freeing what they took in
   // the wasm memory), reads them again when asked, and still draws the same

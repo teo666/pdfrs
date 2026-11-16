@@ -21,6 +21,14 @@
 // A worker also reads each document it holds only once (a `PreviewDocument`,
 // see pdfrs.worker.ts): a page then costs drawing it, not copying and
 // parsing the whole file again.
+//
+// For a big file, though, every extra worker that holds it is one more copy
+// made on the main thread and one more reading of the whole file, before
+// that worker draws anything: with a 44 MB book and 8 workers, the first
+// thumbnail came after 250 ms in Firefox instead of 40 with one worker, and
+// 24 thumbnails took twice as long. So a document goes to only as many
+// workers as COPY_BUDGET allows (see copiesAllowed): every worker for small
+// files, two for that book, one for the biggest.
 import { createPdfrsWorker } from "./create-pdfrs-worker";
 import type { WorkerRequest, WorkerResponse } from "./worker-protocol";
 
@@ -32,6 +40,8 @@ declare global {
     // How many times a document's bytes were sent to a pool worker, for the
     // tests: once per worker per document, not once per page.
     __pdfrsPreviewBytesSent?: number;
+    // For the tests: replaces COPY_BUDGET, to see the limit at work on small files.
+    __pdfrsPreviewCopyBudget?: number;
   }
 }
 
@@ -39,11 +49,22 @@ interface RenderJob {
   bytes: Uint8Array;
   page: number;
   scale: number;
-  resolve: (png: Uint8Array) => void;
+  /** A PNG (thumbnails, cached compactly) or an ImageBitmap (a page shown at once). */
+  kind: "png" | "bitmap";
+  resolve: (result: Uint8Array | ImageBitmap) => void;
   reject: (err: Error) => void;
 }
 
 const MAX_POOL_SIZE = 8;
+/**
+ * Bytes of a document the pool may copy to its workers in all: a file up to
+ * 12 MB goes to all 8 workers, a 24 MB one to 4, a 44 MB one to 2, anything
+ * above 96 MB to one. Measured on a 44 MB book
+ * (www/e2e/pdfjs-compare-bench.mjs, PDFRS_COPY_BUDGET): 24 thumbnails took
+ * 117-126 ms with 2 workers, 174-188 with 1, 143-145 with 4 and 204-391
+ * with 8, in Chromium and Firefox alike.
+ */
+const COPY_BUDGET = 96_000_000;
 /** Documents each worker keeps, most recently used last. */
 const HELD_PER_WORKER = 2;
 /** With nothing to render for this long, the workers let go of every document. */
@@ -71,6 +92,19 @@ function keyOf(bytes: Uint8Array): number {
   return key;
 }
 
+/** How many workers may hold `bytes` at once: at least one, at most the pool. */
+function copiesAllowed(bytes: Uint8Array): number {
+  const budget = window.__pdfrsPreviewCopyBudget ?? COPY_BUDGET;
+  return Math.max(1, Math.min(MAX_POOL_SIZE, Math.floor(budget / Math.max(1, bytes.byteLength))));
+}
+
+/** How many workers hold the document `key` (busy ones included). */
+function holdersOf(key: number): number {
+  let count = 0;
+  for (const keys of held.values()) if (keys.includes(key)) count += 1;
+  return count;
+}
+
 /** Grows the persistent pool up to `target` workers if it isn't there yet - never shrinks it. */
 function ensurePoolSize(target: number): void {
   while (workers.length < target) {
@@ -84,14 +118,26 @@ function ensurePoolSize(target: number): void {
 
 /**
  * Hands out queued jobs to every currently-idle worker, preferring one that
- * already holds the job's document.
+ * already holds the job's document. A job goes to a worker that doesn't
+ * only while its document has copies left (copiesAllowed); otherwise it
+ * waits for a holder to be free, and the jobs behind it, of other
+ * documents, can still go ahead.
  */
 function pump(): void {
-  while (idleWorkers.length > 0 && queue.length > 0) {
-    const job = queue.shift() as RenderJob;
+  let next = 0;
+  while (idleWorkers.length > 0 && next < queue.length) {
+    const job = queue[next] as RenderJob;
     const key = keyOf(job.bytes);
-    const holder = idleWorkers.findIndex((worker) => held.get(worker)?.includes(key));
-    const [worker] = idleWorkers.splice(holder === -1 ? idleWorkers.length - 1 : holder, 1);
+    let index = idleWorkers.findIndex((worker) => held.get(worker)?.includes(key));
+    if (index === -1) {
+      if (holdersOf(key) >= copiesAllowed(job.bytes)) {
+        next += 1;
+        continue;
+      }
+      index = idleWorkers.length - 1;
+    }
+    queue.splice(next, 1);
+    const [worker] = idleWorkers.splice(index, 1);
     dispatch(worker as Worker, job, key);
   }
   clearTimeout(releaseTimer);
@@ -107,7 +153,7 @@ function dispatch(worker: Worker, job: RenderJob, key: number): void {
 
     const response = event.data;
     if (response.ok) {
-      job.resolve(response.result as Uint8Array);
+      job.resolve(response.result as Uint8Array | ImageBitmap);
     } else {
       // Whatever went wrong, don't count on the worker still holding it.
       held.set(worker, (held.get(worker) ?? []).filter((k) => k !== key));
@@ -130,7 +176,7 @@ function dispatch(worker: Worker, job: RenderJob, key: number): void {
   // by this one-off `handleMessage` closure, not by matching ids).
   const request: WorkerRequest = {
     id: 0,
-    method: "render_held_page",
+    method: job.kind === "bitmap" ? "render_held_page_bitmap" : "render_held_page",
     args: [key, job.page, job.scale],
     hold: sendBytes ? { key, bytes: job.bytes } : undefined,
     release,
@@ -173,7 +219,8 @@ export async function renderPagesInParallel(
   onPage: (page: number, png: Uint8Array) => void,
   poolSizeHint = Math.min(navigator.hardwareConcurrency || 4, pages.length, MAX_POOL_SIZE),
 ): Promise<void> {
-  ensurePoolSize(Math.max(1, poolSizeHint));
+  // No more workers than may hold this document: the others would only wait.
+  ensurePoolSize(Math.max(1, Math.min(poolSizeHint, copiesAllowed(bytes))));
 
   const jobsDone = Promise.all(
     pages.map(
@@ -183,8 +230,9 @@ export async function renderPagesInParallel(
             bytes,
             page,
             scale,
+            kind: "png",
             resolve: (png) => {
-              onPage(page, png);
+              onPage(page, png as Uint8Array);
               resolve();
             },
             reject,
@@ -200,6 +248,21 @@ export async function renderPagesInParallel(
   pump();
 
   await jobsDone;
+}
+
+/**
+ * Renders a single page on the pool as an ImageBitmap, ready to draw: the
+ * worker hands over raw pixels, with no PNG to encode there and decode
+ * here - for a page shown big, about as costly as drawing it. Goes through
+ * the same queue and the same held documents as the PNGs.
+ */
+export function renderPageBitmapOnPool(bytes: Uint8Array, page: number, scale: number): Promise<ImageBitmap> {
+  ensurePoolSize(1);
+  const done = new Promise<ImageBitmap>((resolve, reject) => {
+    queue.push({ bytes, page, scale, kind: "bitmap", resolve: (bitmap) => resolve(bitmap as ImageBitmap), reject });
+  });
+  pump();
+  return done;
 }
 
 /** Renders a single page on the pool (and so from a document a worker may already hold). */

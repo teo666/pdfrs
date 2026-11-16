@@ -25,7 +25,7 @@ import {
   write_metadata,
   write_outline,
 } from "../worker/pdfrs-worker-client";
-import { renderPageOnPool, renderPagesInParallel } from "../worker/preview-worker-pool";
+import { renderPageBitmapOnPool, renderPageOnPool, renderPagesInParallel } from "../worker/preview-worker-pool";
 import {
   indentEntry,
   mergeIncoming,
@@ -52,6 +52,7 @@ import type {
   OutlineEntry,
   PageId,
   PageInfo,
+  PageImage,
   PagePreview,
   PageRange,
   PdfImages,
@@ -182,6 +183,9 @@ const METADATA_LABELS: Record<MetadataField, string> = {
 
 const METADATA_FIELDS = Object.keys(METADATA_LABELS) as MetadataField[];
 
+/** Pages kept drawn as bitmaps by `getPageImage`: each is 4-30 MB of pixels. */
+const IMAGE_CACHE_SIZE = 6;
+
 function cacheKey(id: PageId, scale: number): string {
   return `${id}:${scale}`;
 }
@@ -233,6 +237,11 @@ export class PdfDocument {
   // deletePage/restorePage/resetRotation never need to touch this cache;
   // only a change to `bytes` itself (commit/encrypt/decrypt) invalidates it.
   private readonly previewCache = new Map<string, Uint8Array>();
+  // Pages drawn as bitmaps (`getPageImage`), most recently used last, each
+  // with the baseline it was drawn from: any other baseline makes it stale.
+  // Not in the snapshots - too heavy to keep a history of - so an undo draws
+  // the page on show again.
+  private readonly imageCache = new Map<string, { bytes: Uint8Array; image: Promise<ImageBitmap> }>();
   // The current display/output order, as a permutation of the original page
   // ids (e.g. [3, 1, 2] means "page 3 first, then 1, then 2"). Reordering
   // never touches `bytes`/the cache - it's bookkeeping only, applied for
@@ -1724,6 +1733,45 @@ export class PdfDocument {
       this.previewCache.set(key, png);
     }
     return { ...this.pageInfo(id), png };
+  }
+
+  /**
+   * Renders `id`, as it is in the current baseline, to an ImageBitmap ready
+   * to draw - for a page shown big, where a PNG would cost about as much to
+   * encode and decode as the page to draw. Kept for the last few pages and
+   * scales asked for (six), so going back to one is instant; the bitmap
+   * belongs to that cache, which closes it when it lets it go: draw it at
+   * once (`drawImage`), and don't close it yourself.
+   */
+  async getPageImage(id: PageId, scale = 1): Promise<PageImage> {
+    this.assertValidPage(id);
+    const key = cacheKey(id, scale);
+    let entry = this.imageCache.get(key);
+    if (entry?.bytes !== this.bytes) {
+      if (entry) this.dropImage(key);
+      const created = { bytes: this.bytes, image: renderPageBitmapOnPool(this.bytes, id, scale) };
+      created.image.catch(() => {
+        if (this.imageCache.get(key) === created) this.imageCache.delete(key);
+      });
+      entry = created;
+    } else {
+      this.imageCache.delete(key);
+    }
+    this.imageCache.set(key, entry);
+    for (const [cached, other] of [...this.imageCache]) {
+      if (other.bytes !== this.bytes || this.imageCache.size > IMAGE_CACHE_SIZE) this.dropImage(cached);
+    }
+    const bitmap = await entry.image;
+    return { ...this.pageInfo(id), bitmap, width: bitmap.width, height: bitmap.height };
+  }
+
+  private dropImage(key: string): void {
+    const entry = this.imageCache.get(key);
+    this.imageCache.delete(key);
+    entry?.image.then(
+      (bitmap) => bitmap.close(),
+      () => {},
+    );
   }
 
   /**
