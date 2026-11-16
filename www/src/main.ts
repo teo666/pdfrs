@@ -11,7 +11,6 @@ import {
   merge_pdfs,
   nup_pdf,
   page_count,
-  render_page_preview,
   rotate_pages,
   split_pdf,
   type Annotation,
@@ -25,17 +24,11 @@ import {
 } from "pdfrs-editor/operations";
 import { bytesToObjectUrl, downloadBytes, fileToUint8Array, setupFileInput } from "./pdf-io";
 import { parseLayout, parseRanges, parseRotations } from "./parsers";
-import { renderPagesInParallel } from "pdfrs-editor";
+import { renderPages, renderPng } from "pdfrs-editor";
 import { hasTransparency, imageToRgba, type DecodedImage } from "./image-io";
 // Side-effect import: registers <pdf-editor-app> (and the components it uses
 // internally) for the "Editor" tab. See src/webcomponents/index.ts.
 import "./webcomponents";
-
-// Above this many pages, Preview spreads rendering across a pool of workers
-// (see preview-worker-pool.ts in packages/pdfrs-editor) instead of one page at a time on the single
-// shared worker - each pool worker carries its own copy of the wasm module,
-// so it's only worth it once there's enough pages to amortize that cost.
-const PARALLEL_PREVIEW_THRESHOLD = 6;
 
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -187,14 +180,7 @@ function setupSingleFilePanel(prefix: string): { getFile: () => File | null } {
       };
 
       try {
-        if (count > PARALLEL_PREVIEW_THRESHOLD) {
-          const allPages = Array.from({ length: count }, (_, index) => index + 1);
-          await renderPagesInParallel(bytes, allPages, 0.4, fillCard);
-        } else {
-          for (let page = 1; page <= count; page++) {
-            fillCard(page, await render_page_preview(bytes, page, 0.4));
-          }
-        }
+        await renderPages(bytes, Array.from({ length: count }, (_, index) => index + 1), 0.4, fillCard);
       } finally {
         progress.hidden = true;
       }
@@ -365,14 +351,7 @@ async function renderResultPreviews(
   };
 
   try {
-    if (count > PARALLEL_PREVIEW_THRESHOLD) {
-      const allPages = Array.from({ length: count }, (_, index) => index + 1);
-      await renderPagesInParallel(pdfBytes, allPages, 0.4, fillCard);
-    } else {
-      for (let page = 1; page <= count; page++) {
-        fillCard(page, await render_page_preview(pdfBytes, page, 0.4));
-      }
-    }
+    await renderPages(pdfBytes, Array.from({ length: count }, (_, index) => index + 1), 0.4, fillCard);
   } finally {
     progressEl.hidden = true;
   }
@@ -815,7 +794,7 @@ async function renderResultPreviews(
     // Rendered bigger than the thumbnails: this is the one you aim with. CSS
     // caps how tall it displays; the placements' percentages are read off the
     // displayed size, so the two stay consistent.
-    const png = await render_page_preview(pdfBytes, page, 0.7);
+    const png = await renderPng(pdfBytes, page, 0.7);
     pageImg.src = bytesToObjectUrl(png, "image/png");
     stage.hidden = false;
     await pageImg.decode().catch(() => undefined);
@@ -863,11 +842,7 @@ async function renderResultPreviews(
       };
 
       const bytes = pdfBytes;
-      if (pageCount > PARALLEL_PREVIEW_THRESHOLD) {
-        await renderPagesInParallel(bytes, Array.from({ length: pageCount }, (_, index) => index + 1), 0.25, fill);
-      } else {
-        for (let page = 1; page <= pageCount; page++) fill(page, await render_page_preview(bytes, page, 0.25));
-      }
+      await renderPages(bytes, Array.from({ length: pageCount }, (_, index) => index + 1), 0.25, fill);
 
       await selectPage(1);
       setStatus(status, `Fatto: ${pageCount} pagine, scegli quella da annotare`, "ok");

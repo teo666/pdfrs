@@ -10,7 +10,7 @@ import init, {
   watermark_pdf, watermark_image_pdf, page_labels_pdf, blank_page_pdf, page_sizes,
   is_password_protected, page_count, read_metadata, write_metadata,
   read_outline, write_outline, list_images, move_images, remove_images, annotate_pdf,
-  nup_pdf, booklet_pdf, render_page_preview, PreviewDocument, image_to_pdf, extract_image,
+  nup_pdf, booklet_pdf, image_to_pdf, extract_image,
 } from "pdfrs.js/full"; // oppure "pdfrs.js/core", senza le tre funzioni della build "full"
 
 await init();
@@ -171,7 +171,7 @@ if (await is_password_protected(bytes)) bytes = await decrypt_pdf(bytes, passwor
 
 ## `page_count(file: Uint8Array): Promise<number>`
 
-Ritorna il numero di pagine di un PDF. Utile per sapere quante anteprime richiedere a `render_page_preview`.
+Ritorna il numero di pagine di un PDF.
 
 ```ts
 const count = await page_count(bytes);
@@ -349,50 +349,24 @@ const updated = await replace_image(bytes, images[0].key, logoPng);
 const { bytes: lighter, recompressed } = await compress_images(bytes, { level: "small" });
 ```
 
-## `render_page_preview(file: Uint8Array, page: number, scale: number): Promise<Uint8Array>`
+## Disegnare le pagine
 
-> Dietro la feature Cargo `preview` (attiva di default, ma assente in una build "core" - vedi docs/architecture.md). Nel frontend `www/`, chiamarla è ciò che fa scaricare `pdfrs-full` (`pkg-full/`, ~4.3MB) al posto del solo pacchetto `pdfrs` core - vedi docs/development.md.
-
-Renderizza `page` (1-indicizzata) in un'immagine PNG, per una preview/thumbnail nel frontend. `scale` moltiplica la dimensione nativa della pagina (es. `0.4` per una miniatura piccola, `1.5` per una preview più nitida). Si aspetta byte **già decriptati** — per un PDF cifrato, passa prima l'output di `decrypt_pdf`.
+Il motore non disegna le pagine: dalla 0.4.0 `render_page_preview` e `PreviewDocument` non ci sono più. Le disegna pdf.js, in `pdfrs-editor`:
 
 ```ts
-const count = await page_count(bytes);
-for (let page = 1; page <= count; page++) {
-  const png = await render_page_preview(bytes, page, 0.4);
-  const url = URL.createObjectURL(new Blob([png], { type: "image/png" }));
-  // usa `url` come src di un <img> per mostrare la card della pagina
-}
+import { configureRenderer, renderPng, renderBitmap, renderPages } from "pdfrs-editor";
+
+configureRenderer({ assetsUrl: "/pdfjs/" }); // facoltativo: di default pdfjs/ accanto alla pagina
+const png = await renderPng(bytes, 1, 0.4);       // una miniatura, PNG
+const bitmap = await renderBitmap(bytes, 1, 1.5); // una pagina grande, ImageBitmap
+await renderPages(bytes, [1, 2, 3], 0.4, (page, png) => { /* ... */ });
 ```
 
-## `new PreviewDocument(file: Uint8Array)`
-
-> Dietro la feature Cargo `preview`, come `render_page_preview`: solo in `pdfrs.js/full`.
-
-Un PDF letto una volta e tenuto in memoria, per disegnarne molte pagine. `render_page_preview` copia e rilegge l'intero file per ogni pagina. `PreviewDocument` invece copia il file nella memoria wasm e lo legge (xref, trailer, albero delle pagine) solo quando viene creato; font, glifi e spazi colore comuni alle pagine li decodifica alla prima pagina che li usa. Le immagini decodificate non le tiene, quindi la memoria non cresce con un documento pieno di scansioni.
-
-- `page_count`: il numero di pagine.
-- `render_page(page, scale)`: la pagina (1-indicizzata) in PNG, sincrona, con lo stesso `scale` di `render_page_preview`. Lancia un errore per una pagina che non c'è, e l'oggetto resta usabile.
-- `free()`: libera la memoria wasm. Va chiamata quando il documento non serve più: il garbage collector non la libera da solo. Dove il browser supporta `using`, si può dichiarare con `using`.
-
-Il costruttore lancia un errore se il file non è un PDF leggibile. Come `render_page_preview`, si aspetta byte già decifrati.
-
-```ts
-const document = new PreviewDocument(bytes);
-try {
-  for (let page = 1; page <= document.page_count; page++) {
-    const png = document.render_page(page, 0.4);
-    // ...
-  }
-} finally {
-  document.free();
-}
-```
-
-Il pool di anteprime di `pdfrs-editor` lo usa così: ogni worker tiene un `PreviewDocument` per i documenti che sta disegnando (vedi `pdfrs.worker.ts`). Su un libro da 44 MB una miniatura passa da circa 38 a circa 31 ms per worker; sui file piccoli la differenza non si vede.
+I file di dati di pdf.js li serve e li copia il plugin Vite `pdfjsAssets()` (`pdfrs-editor/vite-plugin`). Col modello, `PdfDocument.getPreview(s)` dà le miniature e `getPageImage` la pagina grande. Vedi `docs/architecture.md`.
 
 ## `image_to_pdf(file: Uint8Array, options): Promise<Uint8Array>`
 
-> Dietro la feature Cargo `image-import` (attiva di default, ma assente in una build "core" - vedi docs/architecture.md). Stesso discorso di `render_page_preview` sopra per il lazy-loading di `pdfrs-full` nel frontend.
+> Dietro la feature Cargo `image-import` (attiva di default, ma assente in una build "core" - vedi docs/architecture.md). Nel worker di `pdfrs-editor`, chiamarla è ciò che fa scaricare la build `full` - vedi docs/development.md.
 
 Converte un **JPEG** in un PDF di una pagina, così può essere unito/combinato con PDF veri usando `merge_pdfs`/`compose_pdf` senza altro codice — una volta convertita, per il resto dell'API è un PDF come un altro. Solo JPEG per ora (RGB o scala di grigi; i JPEG CMYK vengono rifiutati); i byte JPEG sono incorporati così come sono (`/Filter /DCTDecode`), senza ridecodificare i pixel.
 

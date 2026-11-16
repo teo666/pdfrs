@@ -20,7 +20,16 @@ export type {
   Orientation,
   PageSize,
 } from "./worker/pdfrs-worker-client";
-export { renderPagesInParallel } from "./worker/preview-worker-pool";
+// Page rendering, with pdf.js: what the model's previews use, for a UI that
+// draws pages of bytes it holds itself.
+export {
+  configureRenderer,
+  releaseRenderer,
+  renderBitmap,
+  renderPages,
+  renderPng,
+  type RendererOptions,
+} from "./render/pdfjs-renderer";
 
 // Text annotations: the engine's layout, mirrored, so a UI can draw the box.
 export {

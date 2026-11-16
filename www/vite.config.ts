@@ -1,6 +1,9 @@
 import { defineConfig } from "vite";
+import { pdfjsAssets } from "pdfrs-editor/vite-plugin";
 
 export default defineConfig({
+  // pdf.js's data files (wasm decoders, cmaps, standard fonts) at pdfjs/.
+  plugins: [pdfjsAssets()],
   server: {
     // "pdfrs-editor" is linked from ../packages/pdfrs-editor, and through it
     // the wasm package from ../pkg-npm - both outside this project's root, so

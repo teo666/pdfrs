@@ -2,6 +2,17 @@
 
 `pdfrs.js` on npm. Versions follow `Cargo.toml`.
 
+## 0.4.0 (not published yet)
+
+### Removed
+
+- `render_page_preview` and `PreviewDocument`: the engine no longer draws pages. Draw them with pdf.js; pdfrs's own editor (`pdfrs-editor`) does, and is 2–4 times faster on a page shown big than the Rust renderer was.
+
+### Changed
+
+- The `full` build is ~3.9 MB instead of ~4.9 MB: of hayro, only the interpreter is left, to decode the images already in a PDF (`extract_image`, `replace_image`, `compress_images`).
+- The Cargo feature `preview` is gone; `image-import` covers the image functions.
+
 ## 0.3.0
 
 ### New functions

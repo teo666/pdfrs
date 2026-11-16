@@ -122,29 +122,27 @@ async function main() {
   }, fourPagesBytes);
 
   // --- getPreviews on a document above the pool threshold renders every page ---
-  results["getPreviews renders one entry per page (pool path)"] = await page.evaluate(async (bytes) => {
+  results["getPreviews renders one entry per page"] = await page.evaluate(async (bytes) => {
     const { PdfDocument } = window.__pdfModel;
     const doc = await PdfDocument.open(new Uint8Array(bytes));
     const previews = await doc.getPreviews(0.3);
     return previews.length === 10 && previews.every((p, index) => p.id === index + 1 && p.png.length > 0);
   }, tenPagesBytes);
 
-  // --- The pool's workers hold the document: its bytes go to each worker at
-  // most once, not with every page - not even at a new scale, or for a
-  // single page. And what they render from what they hold is the right
-  // document: the same pixels as a fresh copy of its bytes.
-  results["pool workers are sent a document once each, not once per page"] = await page.evaluate(
+  // --- pdf.js opens a document once per baseline, not once per page: not
+  // at a new scale, not for a single page. And what it draws from what it
+  // keeps open is the right document: the same pixels as a fresh copy.
+  results["the renderer opens a document once, not once per page"] = await page.evaluate(
     async ([ten, photo]) => {
       const { PdfDocument } = window.__pdfModel;
-      const sent = () => window.__pdfrsPreviewBytesSent ?? 0;
+      const opened = () => window.__pdfrsRendererOpened ?? 0;
       const doc = await PdfDocument.open(new Uint8Array(ten));
-      const before = sent();
+      const before = opened();
       await doc.getPreviews(0.35);
       await doc.getPreviews(0.45);
-      const afterTwenty = sent() - before;
       await doc.getPreview(7, 0.55);
-      const afterOne = sent() - before - afterTwenty;
-      const pool = window.__pdfrsLastPreviewPoolSize ?? 0;
+      await doc.getPageImage(3, 0.6);
+      const once = opened() - before === 1;
 
       // Two documents in turn, then each checked against a fresh copy.
       const other = await PdfDocument.fromImage(new Uint8Array(photo));
@@ -154,59 +152,104 @@ async function main() {
         await (await PdfDocument.open(new Uint8Array(ten))).getPreview(1, 0.33),
       ];
       const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
-      return (
-        afterTwenty >= 1 &&
-        afterTwenty <= pool &&
-        afterOne === 0 &&
-        mixed.every((preview, i) => same(preview.png, fresh[i].png)) &&
-        !same(mixed[0].png, mixed[1].png)
-      );
+      return once && mixed.every((preview, i) => same(preview.png, fresh[i].png)) && !same(mixed[0].png, mixed[1].png);
     },
     [tenPagesBytes, photoJpgBytes],
   );
 
-  // --- A pool worker keeps a few documents, read once (PreviewDocument):
-  // it lets go of the oldest ones as new ones come (freeing what they took in
-  // the wasm memory), reads them again when asked, and still draws the same
-  // pixels. A file that isn't a PDF fails its own page and nothing else.
-  results["pool workers let go of old documents and read them again when asked"] = await page.evaluate(
+  // --- The renderer keeps a few documents open (three): it lets go of the
+  // oldest as new ones come, opens them again when asked, and still draws
+  // the same pixels. A file that isn't a PDF fails its own page and nothing else.
+  results["the renderer lets go of old documents and opens them again when asked"] = await page.evaluate(
     async ([ten, four, two, photo]) => {
-      const { PdfDocument, renderPagesInParallel } = window.__pdfModel;
-      const sent = () => window.__pdfrsPreviewBytesSent ?? 0;
-      const render = async (bytes, page) => {
-        let png;
-        await renderPagesInParallel(bytes, [page], 0.3, (_, result) => (png = result), 1);
-        return png;
-      };
+      const { PdfDocument, renderPng } = window.__pdfModel;
+      const opened = () => window.__pdfrsRendererOpened ?? 0;
       const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       const photoPage = (await PdfDocument.fromImage(new Uint8Array(photo))).getBytes();
       const documents = [new Uint8Array(ten), new Uint8Array(four), photoPage, new Uint8Array(two)];
 
-      // More documents, one at a time, than a worker keeps (two).
+      // More documents, one at a time, than it keeps open.
       const first = [];
-      for (const bytes of documents) first.push(await render(bytes, 1));
-      const before = sent();
+      for (const bytes of documents) first.push(await renderPng(bytes, 1, 0.3));
+      const before = opened();
       const again = [];
-      for (const bytes of documents) again.push(await render(bytes, 1));
-      const resent = sent() - before;
+      for (const bytes of documents) again.push(await renderPng(bytes, 1, 0.3));
+      const reopened = opened() - before;
 
       let broken = false;
       try {
-        await render(new Uint8Array([1, 2, 3]), 1);
+        await renderPng(new Uint8Array([1, 2, 3]), 1, 0.3);
       } catch {
         broken = true;
       }
-      const afterBroken = await render(documents[0], 1);
+      let missing = false;
+      try {
+        await renderPng(documents[0], 11, 0.3);
+      } catch {
+        missing = true;
+      }
+      const afterBroken = await renderPng(documents[0], 1, 0.3);
 
       return (
-        resent >= 1 &&
+        reopened >= 1 &&
         again.every((png, i) => same(png, first[i])) &&
         !same(first[1], first[2]) &&
         broken &&
+        missing &&
         same(afterBroken, first[0])
       );
     },
     [tenPagesBytes, fourPagesBytes, twoPagesBytes, photoJpgBytes],
+  );
+
+  // --- getPageImage: a page as an ImageBitmap, with no PNG in between. Same
+  // size as the PNG at that scale and the same colours; the same bitmap the
+  // second time; the oldest closed once more than six are kept; and a new
+  // baseline draws the page again, closing what was drawn before.
+  results["getPageImage gives a cached ImageBitmap, closed when it goes stale or old"] = await page.evaluate(
+    async (bytes) => {
+      const { PdfDocument } = window.__pdfModel;
+      const doc = await PdfDocument.open(new Uint8Array(bytes));
+      const image = await doc.getPageImage(2, 0.5);
+      const fromPng = await createImageBitmap(new Blob([(await doc.getPreview(2, 0.5)).png], { type: "image/png" }));
+      const pixels = (bitmap) => {
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      };
+      const a = pixels(image.bitmap);
+      const b = pixels(fromPng);
+      let differ = 0;
+      for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 2) differ += 1;
+      const sameAsPng =
+        image.bitmap instanceof ImageBitmap &&
+        image.width === fromPng.width &&
+        image.height === fromPng.height &&
+        image.id === 2 &&
+        differ === 0;
+
+      const cached = (await doc.getPageImage(2, 0.5)).bitmap === image.bitmap;
+
+      for (const scale of [0.2, 0.25, 0.3, 0.35, 0.4, 0.45]) await doc.getPageImage(1, scale);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const oldestClosed = image.bitmap.width === 0;
+
+      const kept = await doc.getPageImage(1, 0.45);
+      await doc.addWatermark({ text: "COPIA" }, [3]);
+      const redrawn = await doc.getPageImage(1, 0.45);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const staleClosed = kept.bitmap.width === 0 && redrawn.bitmap !== kept.bitmap && redrawn.width > 0;
+
+      let missing = false;
+      try {
+        await doc.getPageImage(99, 0.5);
+      } catch {
+        missing = true;
+      }
+      return sameAsPng && cached && oldestClosed && staleClosed && missing;
+    },
+    fourPagesBytes,
   );
 
   // --- Preview cache: same (page, scale) on an unchanged baseline returns
@@ -244,7 +287,7 @@ async function main() {
     return before.png !== after.png;
   }, fourPagesBytes);
 
-  results["getPreviews reuses the cache on a repeated call (pool path included)"] = await page.evaluate(
+  results["getPreviews reuses the cache on a repeated call"] = await page.evaluate(
     async (bytes) => {
       const { PdfDocument } = window.__pdfModel;
       const doc = await PdfDocument.open(new Uint8Array(bytes));

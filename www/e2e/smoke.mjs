@@ -145,11 +145,9 @@ async function main() {
   const previewCardCount = await page.locator("#preview-grid .preview-card").count();
   const heartbeatKeptTickingDuringPreview = (await readHeartbeat()) > heartbeatBeforePreview;
 
-  // --- Preview with a worker pool: ten_pages.pdf has more pages than
-  // PARALLEL_PREVIEW_THRESHOLD (6), so this run should fan out across
-  // several workers instead of the single shared one used above. Also
-  // exercises the progress bar, since a fresh (uncached) 10-page render
-  // takes long enough to actually observe it mid-flight. ---
+  // --- Preview of ten pages: drawn by pdf.js, which opens the file once for
+  // all of them. Also exercises the progress bar, since a fresh (uncached)
+  // 10-page render takes long enough to actually observe it mid-flight. ---
   await page.setInputFiles("#preview-input", [path.join(fixtures, "ten_pages.pdf")]);
   const progressWasShownDuringPreview = await page
     .waitForFunction(() => {
@@ -166,7 +164,7 @@ async function main() {
   const parallelPreviewImageCount = await page
     .locator("#preview-grid .preview-card img")
     .evaluateAll((imgs) => imgs.filter((img) => img.getAttribute("src")).length);
-  const previewPoolSize = await page.evaluate(() => window.__pdfrsLastPreviewPoolSize);
+  const rendererOpened = await page.evaluate(() => window.__pdfrsRendererOpened ?? 0);
 
   // --- Merge: two_pages.pdf + one_page.pdf -> expect a download ---
   await switchTab("panel-merge");
@@ -299,11 +297,11 @@ async function main() {
   await page.screenshot({ path: path.join(dirname, "smoke.png"), fullPage: true });
 
   // --- Core/full wasm split: a fresh page that only ever touches the six
-  // "core" panels (never Preview) must never fetch the "full" package
-  // (hayro/image, ~4MB) - proving the lazy-load in pdfrs.worker.ts really is
-  // lazy, not just cached-after-first-use by the time we'd check. A second
-  // fresh page that does open Preview must fetch it. Both use their own
-  // page (not the one above, which already touched Preview earlier). ---
+  // "core" panels must never fetch the "full" package (the image
+  // functions) - proving the lazy-load in pdfrs.worker.ts really is lazy, not
+  // just cached-after-first-use by the time we'd check. Nor does a page that
+  // opens Preview: pages are drawn by pdf.js, not by the wasm engine. Both
+  // use their own page (not the one above, which touched Preview earlier). ---
   // The full build is served from pkg-npm/full/ (through the linked
   // pdfrs-editor package). A `?url` (or `?import&url`) request is only Vite resolving the
   // binary's address for create-pdfrs-worker.ts, not a download of it.
@@ -379,10 +377,10 @@ async function main() {
     "heartbeat keeps ticking during a wasm call (worker, not main thread)": heartbeatKeptTickingDuringPreview,
     "preview status succeeds": previewStatus.startsWith("Fatto"),
     "preview renders one card per page": previewCardCount === 2,
-    "parallel preview (worker pool) status succeeds": parallelPreviewStatus.startsWith("Fatto"),
-    "parallel preview renders one card per page": parallelPreviewCardCount === 10,
-    "parallel preview fills every card with an image": parallelPreviewImageCount === 10,
-    "parallel preview actually used more than one worker": previewPoolSize > 1,
+    "ten-page preview status succeeds": parallelPreviewStatus.startsWith("Fatto"),
+    "ten-page preview renders one card per page": parallelPreviewCardCount === 10,
+    "ten-page preview fills every card with an image": parallelPreviewImageCount === 10,
+    "previews are drawn by pdf.js, each file opened once": rendererOpened >= 1 && rendererOpened <= 3,
     "preview progress bar becomes visible while rendering": progressWasShownDuringPreview,
     "preview progress bar hides again once rendering completes": progressHiddenAfterPreview,
     "merge downloads merged.pdf": mergeDownload.suggestedFilename() === "merged.pdf",
@@ -408,7 +406,7 @@ async function main() {
     "decrypt downloads decrypted.pdf": decryptDownload.suggestedFilename() === "decrypted.pdf",
     "decrypt status succeeds with correct password": decryptStatus.startsWith("Fatto"),
     "core/full split: core-only panels never fetch the full wasm package": !fullPackageFetchedByCoreOnlyPage,
-    "core/full split: opening Preview does fetch the full wasm package": fullPackageFetchedByPreviewPage,
+    "core/full split: Preview doesn't fetch the full wasm package (pdf.js draws)": !fullPackageFetchedByPreviewPage,
     "no console/page errors": consoleErrors.length === 0,
   };
 

@@ -22,9 +22,11 @@ I punti decisi, nell'ordine in cui si fanno. Ogni PR spunta il suo.
 14. [ ] **Ritaglio della pagina** (CropBox) — togliere i margini bianchi o tenere solo una parte della pagina.
 15. [ ] **Moduli PDF** — compilare i campi di un modulo (AcroForm).
 16. [ ] **Manopola di rotazione delle firme** — in `AnnotationLayer` sta sempre sopra il riquadro: una firma in cima alla pagina la porta sotto le barre del visualizzatore. Stessa regola delle immagini del PDF (`ImageLayer`: sopra, dentro i riquadri grandi, sotto quelli in cima).
-17. [ ] **e2e dell'app anche su Firefox e WebKit** in locale — oggi girano solo su Chromium, perché i browser di Playwright non sono installati (`pnpm exec playwright install`); poi farli girare anche in CI.
+17. [ ] **e2e dell'app anche su Firefox e WebKit** in locale — Firefox di Playwright ora è installato, ma quasi tutti i test falliscono già all'apertura del file: con la finestra di scelta di Playwright il file non arriva all'app, anche sul sito pubblicato (con il trascinamento sì). Da capire in `pickFiles`; poi WebKit e la CI.
 18. [ ] **PR #4 di pdfrs** (`codex/prepare-npm-package`) — superata dal pacchetto npm che c'è già: chiuderla.
 19. [ ] **Branch `worktree-undo-redo`** su GitHub, senza PR — decidere se tenerlo.
+
+20. [ ] **Anteprime con pdf.js** (branch `feat/pdfjs-render`, in prova) — pdf.js disegna miniature e visualizzatore, il motore perde hayro (0.4.0, wasm `full` da 4,9 a 3,9 MB); i test di pixel sono in `www/e2e/render-checks.mjs`. Da decidere: se togliere dalla precache del service worker cmaps e font standard (~2 MB, servono solo ad alcuni PDF).
 
 ## Altre idee
 

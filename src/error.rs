@@ -14,7 +14,8 @@ pub enum PdfrsError {
     NoInput,
     #[error("failed to decode options: {0}")]
     Options(String),
-    #[error("failed to render preview: {0}")]
+    /// An image in the PDF couldn't be read or decoded (image_extract, image_edit).
+    #[error("failed to decode an image: {0}")]
     Preview(String),
 }
 

@@ -7,16 +7,23 @@
   "license": "MIT OR Apache-2.0",
   "exports": {
     ".": "./src/index.ts",
-    "./operations": "./src/worker/pdfrs-worker-client.ts"
+    "./operations": "./src/worker/pdfrs-worker-client.ts",
+    "./vite-plugin": {
+      "types": "./vite-plugin.d.ts",
+      "default": "./vite-plugin.mjs"
+    }
   },
   "files": [
-    "src"
+    "src",
+    "vite-plugin.mjs",
+    "vite-plugin.d.ts"
   ],
   "sideEffects": false,
   "scripts": {
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
+    "pdfjs-dist": "6.3.289",
     "pdfrs.js": "link:../../pkg-npm"
   },
   "devDependencies": {

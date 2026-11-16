@@ -2,11 +2,11 @@
 
 Motore di manipolazione PDF scritto in Rust, compilato in WebAssembly, pensato per essere consumato da un frontend JS/TS (in prospettiva una SPA Vue, in un repo separato). Ogni operazione è esposta come funzione `async` che ritorna una `Promise`, così il frontend può fare semplicemente `await pdfrs.merge_pdfs(...)`.
 
-Operazioni disponibili: **merge**, **split**, **rotazione pagine**, **composizione** (riordino/interleaving di pagine tra più documenti), **cifratura/decifratura** (AES-256), **preview** (rendering di una pagina in PNG, per mostrare una thumbnail per pagina nel frontend).
+Operazioni disponibili: **merge**, **split**, **rotazione pagine**, **composizione** (riordino/interleaving di pagine tra più documenti), **cifratura/decifratura** (AES-256), filigrane, numeri di pagina, firme, immagini, indice e altro. Le pagine non le disegna il motore: le disegna pdf.js, in `pdfrs-editor`.
 
 Documentazione completa in [`docs/`](docs/):
 
-- [`docs/architecture.md`](docs/architecture.md) — perché `lopdf` e `hayro`, struttura del progetto, scelte tecniche per wasm
+- [`docs/architecture.md`](docs/architecture.md) — perché `lopdf`, perché pdf.js per disegnare, struttura del progetto, scelte tecniche per wasm
 - [`docs/api.md`](docs/api.md) — le funzioni esposte, firme ed esempi d'uso da JS/TS
 - [`docs/development.md`](docs/development.md) — come buildare, testare (Rust e frontend), e usare la pagina di test in `www/`
 
@@ -16,7 +16,7 @@ Documentazione completa in [`docs/`](docs/):
 # build "core" (merge/split/rotate/compose/encrypt/decrypt…, ~1,2MB, in pkg/)
 wasm-pack build --target web --out-dir pkg --no-default-features --features console_error_panic_hook
 
-# build "full" (tutto, incluse preview/import immagini, ~5,9MB, in pkg-full/)
+# build "full" (tutto, incluse le funzioni sulle immagini, ~3,9MB, in pkg-full/)
 wasm-pack build --target web --out-dir pkg-full
 
 # tutte e due le build più il pacchetto npm unico (pkg-npm/, "pdfrs.js"), con

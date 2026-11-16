@@ -1,6 +1,5 @@
-// Every `pdfrs.worker.ts` instance - the single shared one in
-// pdfrs-worker-client.ts, and every worker in the pool in
-// preview-worker-pool.ts - is created through here, so all of them benefit
+// Every `pdfrs.worker.ts` instance (today the single shared one in
+// pdfrs-worker-client.ts) is created through here, so all of them benefit
 // from compiling the (multi-MB) wasm binaries exactly once instead of each
 // doing its own fetch + compile.
 /// <reference path="../url-imports.d.ts" />
@@ -33,10 +32,9 @@ function compileOnce(url: string): Promise<WebAssembly.Module> {
 
 export interface CreatePdfrsWorkerOptions {
   /**
-   * Also hand the worker the precompiled "full" binary (preview/image import,
-   * ~4MB). Worth it for workers that will certainly need it, like the preview
-   * pool: otherwise each of them would fetch and compile its own copy the
-   * first time it renders a page.
+   * Also hand the worker the precompiled "full" binary (the image
+   * functions). Worth it for a worker that will certainly need it: otherwise
+   * it fetches and compiles its own copy the first time it does.
    */
   withFull?: boolean;
 }

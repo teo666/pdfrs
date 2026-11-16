@@ -220,8 +220,7 @@ pub async fn is_password_protected(file: Uint8Array) -> std::result::Result<bool
     Ok(operations::crypto::needs_password(&file.to_vec())?)
 }
 
-/// Returns the number of pages in a PDF file (useful to know how many
-/// preview thumbnails to request from `render_page_preview`).
+/// Returns the number of pages in a PDF file.
 #[wasm_bindgen]
 pub async fn page_count(file: Uint8Array) -> std::result::Result<u32, JsValue> {
     let doc = load(&file.to_vec())?;
@@ -363,7 +362,7 @@ pub async fn remove_images(file: Uint8Array, placements: JsValue) -> std::result
 /// An image of the PDF (`key` from `list_images`) as a file of its own:
 /// `{ mime, width, height, bytes }` - the JPEG as stored when it can be,
 /// otherwise a PNG. `maxSize`, if given, caps the longer side (thumbnails).
-#[cfg(all(feature = "preview", feature = "image-import"))]
+#[cfg(feature = "image-import")]
 #[wasm_bindgen]
 pub async fn extract_image(
     file: Uint8Array,
@@ -383,7 +382,7 @@ pub async fn extract_image(
 /// image `key` (from `list_images`), wherever that image is drawn. A
 /// picture of other proportions is fitted inside the old one's box, with
 /// transparent margins; the pages themselves don't change.
-#[cfg(all(feature = "preview", feature = "image-import"))]
+#[cfg(feature = "image-import")]
 #[wasm_bindgen]
 pub async fn replace_image(file: Uint8Array, key: String, image: Uint8Array) -> std::result::Result<Uint8Array, JsValue> {
     let mut doc = load(&file.to_vec())?;
@@ -396,7 +395,7 @@ pub async fn replace_image(file: Uint8Array, key: String, image: Uint8Array) -> 
 /// `{ bytes, considered, recompressed, bytesBefore, bytesAfter }`: the new
 /// PDF, how many images could be recompressed, how many came out lighter
 /// and were put in, and those images' stored size before and after.
-#[cfg(all(feature = "preview", feature = "image-import"))]
+#[cfg(feature = "image-import")]
 #[wasm_bindgen]
 pub async fn compress_images(file: Uint8Array, options: JsValue) -> std::result::Result<JsValue, JsValue> {
     let options: operations::image_edit::CompressOptions = if options.is_undefined() || options.is_null() {
@@ -458,57 +457,6 @@ pub async fn booklet_pdf(file: Uint8Array, options: JsValue) -> std::result::Res
     };
     let mut transformed = operations::booklet::booklet(&doc, options)?;
     Ok(save(&mut transformed)?)
-}
-
-/// Renders `page` (1-indexed) of a PDF file to a PNG image, for use as a
-/// browser preview thumbnail. `scale` multiplies the page's native size (e.g.
-/// `1.5` for a sharper-than-1:1 preview). Expects already-decrypted bytes.
-///
-/// Behind the `preview` feature (pulls in `hayro`, the pure-Rust rasterizer,
-/// ~4.3MB of the wasm binary) - see docs/development.md for the "core"/"full"
-/// wasm-pack build split this enables.
-#[cfg(feature = "preview")]
-#[wasm_bindgen]
-pub async fn render_page_preview(file: Uint8Array, page: u32, scale: f32) -> std::result::Result<Uint8Array, JsValue> {
-    let png = operations::preview::render_page_preview(&file.to_vec(), page, scale)?;
-    Ok(Uint8Array::from(png.as_slice()))
-}
-
-/// A PDF read once and kept in memory, to render many of its pages: the file
-/// is copied into wasm and parsed only when the object is built, and fonts,
-/// glyphs and colour spaces shared between pages are decoded once. Rendering
-/// the 10th page costs the page alone, not the whole file again as with
-/// `render_page_preview`. Expects already-decrypted bytes.
-///
-/// It holds a copy of the file inside the wasm memory until `free()` is
-/// called: call it when done (or use `using`, where supported).
-///
-/// Behind the `preview` feature, like `render_page_preview`.
-#[cfg(feature = "preview")]
-#[wasm_bindgen]
-pub struct PreviewDocument(operations::preview::PreviewDocument);
-
-#[cfg(feature = "preview")]
-#[wasm_bindgen]
-impl PreviewDocument {
-    /// Reads `file`. Throws if it isn't a PDF hayro can read.
-    #[wasm_bindgen(constructor)]
-    pub fn new(file: Vec<u8>) -> std::result::Result<PreviewDocument, JsValue> {
-        Ok(PreviewDocument(operations::preview::PreviewDocument::new(file)?))
-    }
-
-    /// Number of pages.
-    #[wasm_bindgen(getter)]
-    pub fn page_count(&self) -> u32 {
-        self.0.page_count()
-    }
-
-    /// Renders `page` (1-indexed) to a PNG image; `scale` multiplies the
-    /// page's native size, as in `render_page_preview`.
-    pub fn render_page(&self, page: u32, scale: f32) -> std::result::Result<Uint8Array, JsValue> {
-        let png = self.0.render_page(page, scale)?;
-        Ok(Uint8Array::from(png.as_slice()))
-    }
 }
 
 /// Builds a one-page PDF with `file` (a JPEG) drawn on it. `options` is a JS

@@ -2,22 +2,22 @@
 
 PDF manipulation in the browser, written in Rust and compiled to WebAssembly:
 merge, split, rotate, rearrange pages across documents, N-up and booklet
-layouts, AES-256 encryption, metadata, bookmarks, images, annotations, and page
-previews. Everything runs locally: no file leaves the page.
+layouts, AES-256 encryption, metadata, bookmarks, images and annotations. It
+doesn't draw pages: use pdf.js for that (as pdfrs's own editor does). Everything runs locally: no file leaves the page.
 
 ## Two builds
 
 | Import | Size (wasm) | What's in it |
 | --- | --- | --- |
-| `pdfrs.js/core` | ~1.2 MB | everything except the five functions on the next line |
-| `pdfrs.js/full` | ~4.9 MB | `core` plus `render_page_preview` and `PreviewDocument` (pages to PNG), `image_to_pdf` (JPEG to PDF page), `extract_image`, `replace_image` and `compress_images` |
+| `pdfrs.js/core` | ~1.2 MB | everything except the four functions on the next line |
+| `pdfrs.js/full` | ~3.9 MB | `core` plus `image_to_pdf` (JPEG to PDF page), `extract_image`, `replace_image` and `compress_images` |
 
 The functions in both builds have the same signatures; pick `core` unless you
-need previews or image import.
+need the image functions.
 
-Both are built with WebAssembly SIMD, which makes page previews about four
-times faster: they need a browser that supports it (Chrome and Edge 91,
-Firefox 89, Safari 16.4 and later).
+Both are built with WebAssembly SIMD (faster image decoding): they need a
+browser that supports it (Chrome and Edge 91, Firefox 89, Safari 16.4 and
+later).
 
 ## Usage
 
@@ -63,8 +63,6 @@ them, though: for a responsive page, call them from a Web Worker.
 | `watermark_image_pdf(file, image, width, height, options)` | an image (RGBA) as a watermark, with the same options, keeping its transparency |
 | `page_labels_pdf(file, options)` | page numbers, headers, footers: a short text per page, at a corner or the middle of an edge |
 | `blank_page_pdf(width, height)` / `page_sizes(file)` | an empty one-page PDF; every page's size as shown |
-| `render_page_preview(file, page, scale)` | a page as PNG (`full` only) |
-| `new PreviewDocument(file)` | a PDF read once, to render many pages: `render_page(page, scale)`, `page_count`, `free()` when done (`full` only) |
 | `image_to_pdf(file, options?)` | a JPEG as a one-page PDF (`full` only) |
 | `extract_image(file, key, maxSize?)` | an image of the PDF as JPEG or PNG (`full` only) |
 | `replace_image(file, key, image)` | another picture in the place of an image, everywhere it's drawn (`full` only) |

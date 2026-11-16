@@ -167,22 +167,6 @@ async fn page_count_matches_the_document() {
 }
 
 #[wasm_bindgen_test]
-async fn render_page_preview_produces_a_png() {
-    let png = pdfrs::render_page_preview(bytes(TWO_PAGES), 1, 1.0)
-        .await
-        .expect("render_page_preview should succeed");
-
-    let png = png.to_vec();
-    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "output should start with the PNG magic bytes");
-}
-
-#[wasm_bindgen_test]
-async fn render_page_preview_rejects_out_of_bounds_page() {
-    let result = pdfrs::render_page_preview(bytes(ONE_PAGE), 5, 1.0).await;
-    assert!(result.is_err());
-}
-
-#[wasm_bindgen_test]
 async fn image_to_pdf_produces_a_native_sized_one_page_pdf() {
     let pdf = pdfrs::image_to_pdf(bytes(PHOTO_JPG), JsValue::UNDEFINED)
         .await
@@ -197,13 +181,11 @@ async fn image_to_pdf_produces_a_native_sized_one_page_pdf() {
 }
 
 #[wasm_bindgen_test]
-async fn image_to_pdf_result_can_be_merged_and_previewed() {
-    // Exercises the full "use images and PDFs together" path this feature is
-    // for: convert an image to a one-page PDF, merge it with a real PDF, then
-    // render the merged result's first page - proving hayro can actually
-    // decode the embedded DCTDecode image (not just that the bytes are
-    // structurally a valid PDF), and that merge_pdfs's `compress()` call
-    // didn't corrupt the JPEG stream.
+async fn image_to_pdf_result_can_be_merged_with_its_jpeg_intact() {
+    // The "use images and PDFs together" path: convert an image to a
+    // one-page PDF, merge it with a real PDF, and check that merge_pdfs's
+    // `compress()` left the embedded JPEG stream byte for byte as it was.
+    // (That it draws is checked with pdf.js, in www/e2e/render-checks.mjs.)
     let image_pdf = pdfrs::image_to_pdf(bytes(PHOTO_JPG), JsValue::UNDEFINED)
         .await
         .expect("image_to_pdf should succeed");
@@ -211,10 +193,15 @@ async fn image_to_pdf_result_can_be_merged_and_previewed() {
     let merged = pdfrs::merge_pdfs(vec![image_pdf, bytes(ONE_PAGE)]).await.expect("merge should succeed");
     assert_eq!(expected_page_count(&merged), 2);
 
-    let png = pdfrs::render_page_preview(merged, 1, 1.0)
-        .await
-        .expect("rendering the merged image page should succeed");
-    assert_eq!(&png.to_vec()[..8], b"\x89PNG\r\n\x1a\n");
+    let doc = lopdf::Document::load_mem(&merged.to_vec()).unwrap();
+    let jpeg_intact = doc.objects.values().any(|object| match object.as_stream() {
+        Ok(stream) => {
+            stream.dict.get(b"Filter").and_then(|f| f.as_name()).ok() == Some(b"DCTDecode".as_slice())
+                && stream.content == PHOTO_JPG
+        }
+        Err(_) => false,
+    });
+    assert!(jpeg_intact, "the JPEG should be in the merged file unchanged");
 }
 
 #[wasm_bindgen_test]

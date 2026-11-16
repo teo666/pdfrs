@@ -347,8 +347,6 @@ mod tests {
         assert_eq!(unlocked.get_dictionary(first).unwrap().get(b"Rotate").unwrap().as_i64().unwrap(), 90, "the edit is in");
 
         // The previews read it too, with the empty password.
-        #[cfg(feature = "preview")]
-        assert!(crate::operations::preview::render_page_preview(&bytes, 1, 0.3).is_ok());
     }
 
     #[test]

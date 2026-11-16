@@ -41,8 +41,8 @@ function call<T>(method: string, args: unknown[]): Promise<T> {
     const request: WorkerRequest = { id, method, args };
     // Structured-clone (copy) the arguments rather than transferring them:
     // call sites often reuse the same source buffer across several calls
-    // (e.g. the Preview panel calls page_count then render_page_preview once
-    // per page, all with the same bytes) - transferring would detach it
+    // (e.g. page_count, then list_images, then an edit, all with the same
+    // bytes) - transferring would detach it
     // after the first call and break every call after that.
     worker.postMessage(request);
   });
@@ -231,10 +231,6 @@ export function is_password_protected(file: Uint8Array): Promise<boolean> {
 
 export function page_count(file: Uint8Array): Promise<number> {
   return call("page_count", [file]);
-}
-
-export function render_page_preview(file: Uint8Array, page: number, scale: number): Promise<Uint8Array> {
-  return call("render_page_preview", [file, page, scale]);
 }
 
 export function image_to_pdf(file: Uint8Array, options: ImagePageOptions = {}): Promise<Uint8Array> {

@@ -9,9 +9,9 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
-use hayro::hayro_interpret::hayro_syntax::Pdf;
-use hayro::hayro_interpret::kurbo::{Affine, BezPath, Rect};
-use hayro::hayro_interpret::{
+use hayro_interpret::hayro_syntax::Pdf;
+use hayro_interpret::kurbo::{Affine, BezPath, Rect};
+use hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageData, ImageDrawProps, InterpreterCache,
     InterpreterSettings, LumaData, RenderContent, SoftMask, font::GlyphRun, interpret_page,
 };

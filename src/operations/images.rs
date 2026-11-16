@@ -478,7 +478,7 @@ pub fn list(doc: &Document) -> Result<ImagesReport> {
 /// Where an image (an `ImageInfo::key`) is first drawn: the page, its place
 /// among the page's image draws in drawing order (Forms included, as a
 /// renderer meets them), and its object id unless it is inline.
-#[cfg(all(feature = "preview", feature = "image-import"))]
+#[cfg(feature = "image-import")]
 pub(crate) fn locate(doc: &Document, key: &str) -> Option<(u32, usize, Option<ObjectId>)> {
     doc.get_pages().into_iter().find_map(|(page, page_id)| {
         let draws = page_draws(doc, page, page_id);
@@ -1143,62 +1143,5 @@ mod move_tests {
     }
 }
 
-#[cfg(all(test, feature = "preview"))]
-mod move_render_tests {
-    use super::tests::{add_image, draw_on};
-    use super::*;
-    use crate::operations::preview::render_page_preview;
-    use crate::operations::test_support::multi_page_document;
-    use hayro::vello_cpu::Pixmap;
-
-    fn red_box(doc: &mut Document) -> [f64; 4] {
-        let mut bytes = Vec::new();
-        doc.save_to(&mut bytes).unwrap();
-        let png = render_page_preview(&bytes, 1, 0.5).unwrap();
-        let pixmap = Pixmap::from_png(std::io::Cursor::new(png)).unwrap();
-        let (w, h) = (pixmap.width(), pixmap.height());
-        let (mut left, mut top, mut right, mut bottom) = (u16::MAX, u16::MAX, 0, 0);
-        for y in 0..h {
-            for x in 0..w {
-                let p = pixmap.sample(x, y);
-                if p.r > 200 && p.g < 60 && p.b < 60 {
-                    left = left.min(x);
-                    right = right.max(x);
-                    top = top.min(y);
-                    bottom = bottom.max(y);
-                }
-            }
-        }
-        assert!(right > 0, "the image should show");
-        let (w, h) = (w as f64, h as f64);
-        [left as f64 / w, top as f64 / h, (right + 1) as f64 / w, (bottom + 1) as f64 / h]
-    }
-
-    #[test]
-    fn drawn_turned() {
-        let mut doc = multi_page_document(1);
-        let image = add_image(&mut doc, false);
-        // 238 x 84.2 points, centred at (0.5, 0.5) of the page.
-        draw_on(&mut doc, 1, &[("Im0", image)], "q 238 0 0 84.2 178.5 378.9 cm /Im0 Do Q");
-        let before = list(&doc).unwrap().placements.remove(0);
-        move_images(&mut doc, &[ImageMove { rotation: 90.0, ..ImageMove { id: before.id.clone(), x: before.x, y: before.y, width: before.width, height: before.height, rotation: 0.0 } }]).unwrap();
-
-        // Standing up now: as wide as it was tall, centred where it was.
-        let [left, top, right, bottom] = red_box(&mut doc);
-        let near = |a: f64, b: f64| (a - b).abs() < 0.01;
-        assert!(near((left + right) / 2.0, 0.5) && near((top + bottom) / 2.0, 0.5), "{:?}", [left, top, right, bottom]);
-        assert!(near(right - left, 84.2 / 595.0) && near(bottom - top, 238.0 / 842.0), "{:?}", [left, top, right, bottom]);
-    }
-
-    #[test]
-    fn drawn_where_it_was_moved_and_nowhere_else() {
-        let mut doc = multi_page_document(1);
-        let image = add_image(&mut doc, false);
-        draw_on(&mut doc, 1, &[("Im0", image)], "q 119 0 0 84.2 59.5 673.6 cm /Im0 Do Q");
-        move_images(&mut doc, &[ImageMove { id: "p1#0".to_string(), x: 0.5, y: 0.7, width: 0.4, height: 0.2, rotation: 0.0 }]).unwrap();
-
-        let [left, top, right, bottom] = red_box(&mut doc);
-        let near = |a: f64, b: f64| (a - b).abs() < 0.01;
-        assert!(near(left, 0.5) && near(top, 0.7) && near(right, 0.9) && near(bottom, 0.9), "{:?}", [left, top, right, bottom]);
-    }
-}
+// What these pages look like when drawn is checked with pdf.js in
+// www/e2e/render-checks.mjs.

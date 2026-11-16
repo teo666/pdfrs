@@ -14,9 +14,9 @@ use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::sync::Arc;
 
-use hayro::hayro_interpret::hayro_syntax::Pdf;
-use hayro::hayro_interpret::kurbo::{Affine, BezPath, Rect};
-use hayro::hayro_interpret::{
+use hayro_interpret::hayro_syntax::Pdf;
+use hayro_interpret::kurbo::{Affine, BezPath, Rect};
+use hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps, InterpreterCache,
     InterpreterSettings, RenderContent, SoftMask, font::GlyphRun, interpret_page,
 };
@@ -446,9 +446,7 @@ fn object_id(key: &str) -> Result<ObjectId> {
 mod tests {
     use super::*;
     use crate::operations::content_scan::set_page_content;
-    use crate::operations::preview::render_page_preview;
     use crate::operations::test_support::multi_page_document;
-    use hayro::vello_cpu::Pixmap;
     use image::{GrayImage, Rgb, RgbImage, Rgba};
 
     /// A photo-like JPEG: smooth colours with some grain, `width`×`height`.
@@ -526,19 +524,6 @@ mod tests {
         assert_eq!((int(&dict, b"Width"), int(&dict, b"Height")), (100, 50), "the old proportions, the new picture whole");
         assert!(dict.has(b"SMask"), "the margins are transparent");
 
-        // Drawn: blue in the middle of the box, nothing at its left and right ends.
-        let png = render_page_preview(&saved(&mut doc), 1, 1.0).unwrap();
-        let pixmap = Pixmap::from_png(Cursor::new(png)).unwrap();
-        let at = |x: f64, y: f64| {
-            let (px, py) = ((x * pixmap.width() as f64) as u16, (y * pixmap.height() as f64) as u16);
-            pixmap.sample(px, py)
-        };
-        // The box spans x 100..300 of 595 points, y 842-200..842-100 from the top.
-        let middle_y = (842.0 - 150.0) / 842.0;
-        let centre = at(200.0 / 595.0, middle_y);
-        assert!(centre.b > 200 && centre.r < 60, "the picture in the middle, got {:?}", centre);
-        let left = at(110.0 / 595.0, middle_y);
-        assert!(left.r > 240 && left.g > 240 && left.b > 240, "the page showing through the margin, got {:?}", left);
     }
 
     #[test]
@@ -612,12 +597,6 @@ mod tests {
         // 160 points at 150 dpi: about 333 pixels across.
         assert!((330..=336).contains(&int(&dict, b"Width")), "width {}", int(&dict, b"Width"));
         assert!(bytes.len() < saved(&mut doc).len());
-
-        // Still the same picture where it was.
-        let png = render_page_preview(&bytes, 1, 0.5).unwrap();
-        let pixmap = Pixmap::from_png(Cursor::new(png)).unwrap();
-        let p = pixmap.sample((180.0 / 595.0 * pixmap.width() as f64) as u16, ((842.0 - 560.0) / 842.0 * pixmap.height() as f64) as u16);
-        assert!(p.r > 180 && p.g < 160 && p.b < 120, "the photo's reds, got {:?}", p);
     }
 
     #[test]

@@ -4,17 +4,15 @@ pub mod content_scan;
 pub mod crypto;
 #[cfg(feature = "image-import")]
 pub mod image;
-#[cfg(all(feature = "preview", feature = "image-import"))]
+#[cfg(feature = "image-import")]
 pub mod image_edit;
-#[cfg(all(feature = "preview", feature = "image-import"))]
+#[cfg(feature = "image-import")]
 pub mod image_extract;
 pub mod images;
 pub mod merge;
 pub mod metadata;
 pub mod nup;
 pub mod outline;
-#[cfg(feature = "preview")]
-pub mod preview;
 pub mod rotate;
 pub mod split;
 pub mod stamp;

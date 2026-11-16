@@ -1,6 +1,6 @@
 [package]
 name = "pdfrs"
-version = "0.3.0"
+version = "0.4.0"
 authors = ["Teo Basili <teo.basili@movesolutions.it>"]
 edition = "2018"
 description = "Motore di manipolazione PDF in Rust/WebAssembly: merge, split, rotazione, composizione, cifratura AES-256 e preview delle pagine."
@@ -11,14 +11,14 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["console_error_panic_hook", "preview", "image-import"]
-# render_page_preview (pulls in hayro, ~4.3MB of the wasm binary) and
-# image_to_pdf (pulls in the `image` crate) are each behind their own
-# feature so a build that only needs merge/split/rotate/compose/encrypt/
-# decrypt can drop them - see docs/development.md for the "core"/"full"
-# wasm-pack build split this enables.
-preview = ["dep:hayro", "dep:self_cell", "dep:png"]
-image-import = ["dep:image"]
+default = ["console_error_panic_hook", "image-import"]
+# The image functions (image_to_pdf, extract_image, replace_image,
+# compress_images) pull in the `image` crate and hayro's image decoding:
+# behind a feature so a build that only needs merge/split/rotate/compose/
+# encrypt/decrypt... can drop them - see docs/development.md for the
+# "core"/"full" wasm-pack build split this enables. Pages are not drawn
+# here: pdfrs-editor draws them with pdf.js.
+image-import = ["dep:image", "dep:hayro-interpret"]
 
 [dependencies]
 wasm-bindgen = "0.2.84"
@@ -45,19 +45,12 @@ rand = "0.10"
 # code size when deploying.
 console_error_panic_hook = { version = "0.1.7", optional = true }
 
-# Pure-Rust PDF rasterizer, used for the browser preview (renders a page to a
-# PNG so the frontend can display it without needing pdf.js or an external
-# pdfium.wasm binary). `embed-cmaps` (CJK CMaps, ~250KB) is dropped since we
-# don't need CJK support for previews; `simd` is a no-op on wasm32 targets so
-# it's dropped too, both to keep the wasm bundle smaller.
-hayro = { version = "0.9", default-features = false, features = ["embed-fonts"], optional = true }
-# Lets `PreviewDocument` keep a parsed `Pdf` together with the `RenderCache`
-# that borrows from it (fonts, glyphs, colour spaces shared between pages),
-# without unsafe code. Tiny, no dependencies.
-self_cell = { version = "1", optional = true }
-# The previews' own PNG encoding (see operations::preview::encode): RGB
-# without alpha and a fast DEFLATE. Already in the tree through hayro.
-png = { version = "0.18", optional = true }
+# hayro's PDF interpreter, for the images already in a PDF: it finds where
+# each is drawn and decodes every image format a PDF can hold (Flate, JPEG,
+# JPEG 2000, JBIG2, CCITT, with their colour spaces and masks) - see
+# operations::image_extract. Only the interpreter: no rasterizer, and no
+# embedded fonts or CMaps, which images don't need.
+hayro-interpret = { version = "0.9", default-features = false, optional = true }
 
 # Used only to read a JPEG's dimensions/color type (header parse, no full
 # pixel decode) and to encode JPEGs for the fixture generator - the JPEG
