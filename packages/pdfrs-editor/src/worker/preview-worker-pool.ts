@@ -21,6 +21,14 @@
 // A worker also reads each document it holds only once (a `PreviewDocument`,
 // see pdfrs.worker.ts): a page then costs drawing it, not copying and
 // parsing the whole file again.
+//
+// For a big file, though, every extra worker that holds it is one more copy
+// made on the main thread and one more reading of the whole file, before
+// that worker draws anything: with a 44 MB book and 8 workers, the first
+// thumbnail came after 250 ms in Firefox instead of 40 with one worker, and
+// 24 thumbnails took twice as long; a 104 MB file took 830 MB of copies. So
+// a document goes to only as many workers as COPY_BUDGET allows (see
+// copiesAllowed): every worker for small files, two for the big ones.
 import { createPdfrsWorker } from "./create-pdfrs-worker";
 import type { WorkerRequest, WorkerResponse } from "./worker-protocol";
 
@@ -32,6 +40,8 @@ declare global {
     // How many times a document's bytes were sent to a pool worker, for the
     // tests: once per worker per document, not once per page.
     __pdfrsPreviewBytesSent?: number;
+    // For the tests: replaces COPY_BUDGET, to see the limit at work on small files.
+    __pdfrsPreviewCopyBudget?: number;
   }
 }
 
@@ -44,6 +54,18 @@ interface RenderJob {
 }
 
 const MAX_POOL_SIZE = 8;
+/**
+ * Bytes of a document the pool may copy to its workers in all, with at
+ * least MIN_COPIES: a file up to 12 MB goes to all 8 workers, a 24 MB one
+ * to 4, anything above 48 MB to 2. Measured with PDFRS_COPY_BUDGET:
+ * - a 44 MB book, 24 thumbnails: 117-126 ms with 2 workers, 174-188 with 1,
+ *   143-145 with 4, 204-391 with 8 (Chromium and Firefox alike);
+ * - a 104 MB file of 10,000 pages, 24 thumbnails then 200: 127 + 469 ms with
+ *   2 workers, 135 + 950 with 1, 456 + 262 with 4, 930 + 188 with 8.
+ */
+const COPY_BUDGET = 96_000_000;
+/** Copies of a document that are worth it however big it is: one worker alone draws too slowly. */
+const MIN_COPIES = 2;
 /** Documents each worker keeps, most recently used last. */
 const HELD_PER_WORKER = 2;
 /** With nothing to render for this long, the workers let go of every document. */
@@ -71,6 +93,20 @@ function keyOf(bytes: Uint8Array): number {
   return key;
 }
 
+/** How many workers may hold `bytes` at once: at least MIN_COPIES (one, with a test budget), at most the pool. */
+function copiesAllowed(bytes: Uint8Array): number {
+  const budget = window.__pdfrsPreviewCopyBudget;
+  const fit = Math.floor((budget ?? COPY_BUDGET) / Math.max(1, bytes.byteLength));
+  return Math.max(budget === undefined ? MIN_COPIES : 1, Math.min(MAX_POOL_SIZE, fit));
+}
+
+/** How many workers hold the document `key` (busy ones included). */
+function holdersOf(key: number): number {
+  let count = 0;
+  for (const keys of held.values()) if (keys.includes(key)) count += 1;
+  return count;
+}
+
 /** Grows the persistent pool up to `target` workers if it isn't there yet - never shrinks it. */
 function ensurePoolSize(target: number): void {
   while (workers.length < target) {
@@ -84,14 +120,26 @@ function ensurePoolSize(target: number): void {
 
 /**
  * Hands out queued jobs to every currently-idle worker, preferring one that
- * already holds the job's document.
+ * already holds the job's document. A job goes to a worker that doesn't
+ * only while its document has copies left (copiesAllowed); otherwise it
+ * waits for a holder to be free, and the jobs behind it, of other
+ * documents, can still go ahead.
  */
 function pump(): void {
-  while (idleWorkers.length > 0 && queue.length > 0) {
-    const job = queue.shift() as RenderJob;
+  let next = 0;
+  while (idleWorkers.length > 0 && next < queue.length) {
+    const job = queue[next] as RenderJob;
     const key = keyOf(job.bytes);
-    const holder = idleWorkers.findIndex((worker) => held.get(worker)?.includes(key));
-    const [worker] = idleWorkers.splice(holder === -1 ? idleWorkers.length - 1 : holder, 1);
+    let index = idleWorkers.findIndex((worker) => held.get(worker)?.includes(key));
+    if (index === -1) {
+      if (holdersOf(key) >= copiesAllowed(job.bytes)) {
+        next += 1;
+        continue;
+      }
+      index = idleWorkers.length - 1;
+    }
+    queue.splice(next, 1);
+    const [worker] = idleWorkers.splice(index, 1);
     dispatch(worker as Worker, job, key);
   }
   clearTimeout(releaseTimer);
@@ -173,7 +221,8 @@ export async function renderPagesInParallel(
   onPage: (page: number, png: Uint8Array) => void,
   poolSizeHint = Math.min(navigator.hardwareConcurrency || 4, pages.length, MAX_POOL_SIZE),
 ): Promise<void> {
-  ensurePoolSize(Math.max(1, poolSizeHint));
+  // No more workers than may hold this document: the others would only wait.
+  ensurePoolSize(Math.max(1, Math.min(poolSizeHint, copiesAllowed(bytes))));
 
   const jobsDone = Promise.all(
     pages.map(
