@@ -210,6 +210,33 @@ async function main() {
     [tenPagesBytes, fourPagesBytes],
   );
 
+  // --- The ramp: a document with a long queue gets one more worker at a
+  // time, past where it started, but never past the memory allowed (here
+  // four copies). Started at one copy so the growth can be seen on a small
+  // file; with a single job at a time it never grows.
+  results["pool adds workers to a document while its queue stays long, up to its memory"] = await page.evaluate(
+    async (ten) => {
+      const { PdfDocument } = window.__pdfModel;
+      const copiesOf = () => Math.max(0, ...Object.values(window.__pdfrsPoolCopies ?? {}));
+      try {
+        window.__pdfrsPoolPolicy = { kind: "ramp", start: 1, memory: ten.length * 4, backlog: 1 };
+        window.__pdfrsPoolCopies = {};
+        const one = await PdfDocument.open(new Uint8Array(ten));
+        for (const page of [1, 2, 3, 4]) await one.getPreview(page, 0.21);
+        const alone = copiesOf();
+
+        window.__pdfrsPoolCopies = {};
+        const doc = await PdfDocument.open(new Uint8Array(ten));
+        const previews = await doc.getPreviews(0.22);
+        const grown = copiesOf();
+        return alone === 1 && grown > 1 && grown <= 4 && previews.length === 10 && previews.every((p) => p.png.length > 0);
+      } finally {
+        delete window.__pdfrsPoolPolicy;
+      }
+    },
+    tenPagesBytes,
+  );
+
   // --- A pool worker keeps a few documents, read once (PreviewDocument):
   // it lets go of the oldest ones as new ones come (freeing what they took in
   // the wasm memory), reads them again when asked, and still draws the same
