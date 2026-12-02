@@ -20,6 +20,20 @@ Vedi docs/architecture.md ("Build \"core\" e \"full\"") per il perché dello spl
 
 `wasm-pack test --headless --firefox` (o `--chrome`) esegue i test in `tests/web.rs` in un vero browser, ma richiede `geckodriver`/`chromedriver` installati — non presenti in tutti gli ambienti di sviluppo. (Nota: la funzione di start del crate si chiama `start`, non `main`, proprio perché wasm-bindgen rifiuta di linkare l'harness di test quando entrambi esportano un `main` — "the name `main` is exported by multiple crates in this build".) Se disponibili, è il modo per validare i binding `#[wasm_bindgen]` end-to-end lato Rust; altrimenti la pagina di test in `www/` (sotto) copre lo stesso confine JS↔wasm.
 
+### CI e controlli prima di una PR
+
+`.github/workflows/ci.yml` gira a ogni PR e a ogni push su main, con la versione di Rust di `rust-toolchain.toml` (1.98.0). Gli stessi controlli in locale:
+
+```bash
+cargo fmt --check                                   # rustfmt.toml: righe fino a 120 caratteri
+cargo clippy --all-targets -- -D warnings           # anche con --target wasm32-unknown-unknown
+cargo test
+./scripts/build-npm-package.sh && node scripts/check-size.mjs   # wasm contro size-budget.json
+(cd www && pnpm test:model && pnpm test:e2e && pnpm test:editor)
+```
+
+In CI ci sono anche i test di `tests/web.rs` in Chrome e Firefox (`wasm-pack test --headless`). `scripts/check-size.mjs` scrive la tabella delle dimensioni (grezze e gzip) nel riepilogo della job e fallisce se un binario supera il suo limite in `size-budget.json`: un limite si alza apposta, nel commit che fa crescere il binario, dicendo perché.
+
 ### Pubblicare `pdfrs.js` su npm
 
 La versione è quella di `Cargo.toml`: `./scripts/build-npm-package.sh` la copia in `pkg-npm/package.json`, insieme a descrizione, licenza e repository. Il README mostrato su npm è `scripts/npm-package/README.md`, in inglese; le licenze sono `LICENSE-MIT` e `LICENSE-APACHE`.
