@@ -18,6 +18,28 @@ Piani scritti il 2 dicembre 2026, uno per area, per pdfrs e pdfrs-app. Ogni pian
 
 Le altre domande aperte stanno in fondo a ogni piano e si possono decidere quando si arriva lì.
 
+## Stato (2 dicembre 2026)
+
+Tutto fatto, in due catene di PR (stacked), da verificare e mergiare in ordine: ognuna ha come base la precedente, la prima `main`. La CI e2e dell'app compila il motore dal branch di pdfrs con lo stesso nome, o dal primo che trova scendendo la catena.
+
+| Passo | pdfrs | pdfrs-app |
+|---|---|---|
+| Piani, pulizia | #23 | #16 (video), #17 (griglia virtualizzata) |
+| 2. Anteprime con hayro | #24, #25 | #18 |
+| 3. CI del motore | #26, #27, #28 | — |
+| 4. e2e in CI, manopola | #34 (www su Firefox) | #19, #20, #37 (tre browser, dimensioni) |
+| 5. Store e visualizzatore divisi | — | #21-#27 |
+| 6. Apri con e Salva | #29 | #28 |
+| 7. Ritaglio | #30 | #29 |
+| 8. Testo, cerca e seleziona | #31 | #30 |
+| 9. Oscuramento | #32 | #31 |
+| 10. Ottimizza | #35, #36 | #33 |
+| 11. Moduli | #37, #38, #39 | #34 |
+| 12. Confronta | #33 | #32 |
+| Correzione: ultime pagine eliminate | #40 | — |
+
+Quello che è rimasto fuori è nel TODO, sezione «Rimasto fuori».
+
 ## Ordine di lavoro proposto
 
 Prima si sistemano le basi, poi le funzioni. Il refactor dello store va prima delle funzioni nuove: quasi tutte toccano `stores/editor.ts` e `PageViewer.vue`.
