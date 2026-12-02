@@ -384,7 +384,7 @@ fn add_image_object(doc: &mut Document, pixels: &[u8], width: u32, height: u32) 
     let pixel_count = (width as usize) * (height as usize);
     let mut rgb = Vec::with_capacity(pixel_count * 3);
     let mut alpha = Vec::with_capacity(pixel_count);
-    for chunk in pixels.chunks_exact(4) {
+    for chunk in pixels.as_chunks::<4>().0 {
         rgb.extend_from_slice(&chunk[..3]);
         alpha.push(chunk[3]);
     }
@@ -1411,7 +1411,7 @@ mod render_tests {
         }
 
         // A fully opaque red square.
-        let pixels = vec![255u8, 0, 0, 255].repeat(16 * 16);
+        let pixels = [255u8, 0, 0, 255].repeat(16 * 16);
         annotate(
             &mut doc,
             &[ImageAsset {
@@ -1555,8 +1555,8 @@ mod render_tests {
     #[test]
     fn each_page_gets_its_own_annotation() {
         let mut doc = multi_page_document(2);
-        let red = vec![255u8, 0, 0, 255].repeat(16 * 16);
-        let blue = vec![0u8, 0, 255, 255].repeat(16 * 16);
+        let red = [255u8, 0, 0, 255].repeat(16 * 16);
+        let blue = [0u8, 0, 255, 255].repeat(16 * 16);
 
         annotate(
             &mut doc,
@@ -1833,7 +1833,7 @@ mod render_tests {
     fn transparent_pixels_do_not_paint() {
         let mut doc = multi_page_document(1);
         // Fully transparent red: the SMask should stop any of it showing.
-        let pixels = vec![255u8, 0, 0, 0].repeat(16 * 16);
+        let pixels = [255u8, 0, 0, 0].repeat(16 * 16);
         annotate(
             &mut doc,
             &[ImageAsset {

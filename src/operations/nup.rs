@@ -18,8 +18,10 @@ pub const LEGAL_HEIGHT: f64 = 1008.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum PageSize {
     A3,
+    #[default]
     A4,
     A5,
     Letter,
@@ -28,25 +30,15 @@ pub enum PageSize {
     Native,
 }
 
-impl Default for PageSize {
-    fn default() -> Self {
-        PageSize::A4
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum Orientation {
     Portrait,
     Landscape,
     /// Automatically selects portrait or landscape based on the layout grid.
+    #[default]
     Auto,
-}
-
-impl Default for Orientation {
-    fn default() -> Self {
-        Orientation::Auto
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -66,17 +58,13 @@ impl Default for NUpLayout {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum FlowDirection {
     /// Left-to-right, then top-to-bottom (1 2 / 3 4).
+    #[default]
     Horizontal,
     /// Top-to-bottom, then left-to-right (1 3 / 2 4).
     Vertical,
-}
-
-impl Default for FlowDirection {
-    fn default() -> Self {
-        FlowDirection::Horizontal
-    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -151,7 +139,7 @@ pub fn nup(doc: &Document, options: NUpOptions) -> Result<Document> {
     )?;
 
     let pages_per_sheet = (cols * rows) as usize;
-    let total_sheets = (pages_info.len() + pages_per_sheet - 1) / pages_per_sheet;
+    let total_sheets = pages_info.len().div_ceil(pages_per_sheet);
 
     let margin = options.margin.max(0.0);
     let spacing = options.spacing.max(0.0);
@@ -326,6 +314,8 @@ pub(crate) fn create_page_form_xobject(doc: &mut Document, page_id: ObjectId, pa
 }
 
 /// Emits drawing operations to position, scale, and draw a subpage inside a target cell.
+// The cell's and the page's geometry, one number each: a struct for them would only rename them.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_subpage_in_cell(
     ops: &mut Vec<Operation>,
     page_info: &SourcePageInfo,
@@ -454,10 +444,9 @@ pub(crate) fn resolve_grid_and_sheet_size(
         Orientation::Portrait => (short, long),
         Orientation::Landscape => (long, short),
         Orientation::Auto => {
+            // Wider grids go on a landscape sheet; taller and square ones stay portrait.
             if cols > rows {
                 (long, short)
-            } else if rows > cols {
-                (short, long)
             } else {
                 (short, long)
             }
@@ -475,6 +464,8 @@ pub(crate) fn resolve_grid_and_sheet_size(
 
 /// Computes the PDF transformation matrix mapping the Form XObject's native coordinates
 /// into sheet coordinates.
+// The cell's and the page's geometry, one number each: a struct for them would only rename them.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn compute_subpage_matrix(
     media_x: f64,
     media_y: f64,
