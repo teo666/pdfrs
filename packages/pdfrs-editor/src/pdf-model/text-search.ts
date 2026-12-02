@@ -51,11 +51,27 @@ export interface SearchMatch {
 }
 
 /**
+ * How `b` sits after `a` on a line, if it does: across the page shown (its
+ * middle off `a`'s by less than half the height), or down or up it (text on
+ * a page turned a quarter: its middle off `a`'s by less than half the
+ * width). With the gap between them along the line, and the line's height.
+ */
+function onLine(a: TextGlyph, b: TextGlyph): { gap: number; size: number } | null {
+  const across = Math.max(a.h, b.h);
+  if (Math.abs(a.y + a.h / 2 - (b.y + b.h / 2)) < across / 2) return { gap: b.x - (a.x + a.w), size: across };
+  const down = Math.max(a.w, b.w);
+  if (Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)) < down / 2) {
+    return { gap: Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h)), size: down };
+  }
+  return null;
+}
+
+/**
  * Puts the runs back together. Glyphs come in drawing order, which for
  * nearly every PDF is reading order; between two glyphs goes a line break
- * when the next one sits on another line (its middle off the line by more
- * than half its height), or a space when there's a gap of more than a fifth
- * of the glyph's height and no space glyph already.
+ * when the next one sits on another line (see `onLine`: across the page, or
+ * down it on a page turned a quarter), or a space when there's a gap along
+ * the line of more than a fifth of its height and no space glyph already.
  */
 export function readPageText(runs: TextRun[]): PageText {
   const glyphs: TextGlyph[] = [];
@@ -65,13 +81,12 @@ export function readPageText(runs: TextRun[]): PageText {
   for (const run of runs) {
     for (const glyph of run.glyphs) {
       if (previous) {
-        const line = Math.max(previous.h, glyph.h);
-        const sameLine = Math.abs(previous.y + previous.h / 2 - (glyph.y + glyph.h / 2)) < line / 2;
+        const line = onLine(previous, glyph);
         const lastIsSpace = /\s$/.test(text);
-        if (!sameLine) {
+        if (!line) {
           text += "\n";
           glyphOf.push(-1);
-        } else if (!lastIsSpace && !/^\s/.test(glyph.s) && glyph.x - (previous.x + previous.w) > line / 5) {
+        } else if (!lastIsSpace && !/^\s/.test(glyph.s) && line.gap > line.size / 5) {
           text += " ";
           glyphOf.push(-1);
         }
@@ -183,9 +198,7 @@ export function boxesOf(read: PageText, start: number, end: number): CropRect[] 
   };
   for (const index of indices) {
     const glyph = read.glyphs[index]!;
-    const sameLine =
-      previous !== null &&
-      Math.abs(previous.y + previous.h / 2 - (glyph.y + glyph.h / 2)) < Math.max(previous.h, glyph.h) / 2;
+    const sameLine = previous !== null && onLine(previous, glyph) !== null;
     if (current && sameLine) {
       current = {
         x0: Math.min(current.x0, glyph.x),
