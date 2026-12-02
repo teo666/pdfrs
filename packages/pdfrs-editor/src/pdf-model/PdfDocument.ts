@@ -29,6 +29,7 @@ import {
 } from "../worker/pdfrs-worker-client";
 import {
   contentBoundsOnPool,
+  pageTextOnPool,
   renderPageBitmapOnPool,
   renderPageOnPool,
   renderPagesInParallel,
@@ -44,6 +45,7 @@ import {
   renameEntry,
 } from "./outline-edit";
 import type { TextContent } from "../text/layout";
+import { findInPage, readPageText, type PageText, type SearchMatch, type SearchOptions } from "./text-search";
 import type {
   CropRect,
   CropToContentOptions,
@@ -260,6 +262,10 @@ export class PdfDocument {
   // Not in the snapshots - too heavy to keep a history of - so an undo draws
   // the page on show again.
   private readonly imageCache = new Map<string, { bytes: Uint8Array; image: Promise<ImageBitmap> }>();
+  // Each page's text as read (`getPageText`), with the baseline it was read
+  // from: any other baseline makes it stale. Not in the snapshots: it's
+  // read again when asked, as the previews are.
+  private readonly textCache = new Map<PageId, { bytes: Uint8Array; text: Promise<PageText> }>();
   // The current display/output order, as a permutation of the original page
   // ids (e.g. [3, 1, 2] means "page 3 first, then 1, then 2"). Reordering
   // never touches `bytes`/the cache - it's bookkeeping only, applied for
@@ -1318,6 +1324,55 @@ export class PdfDocument {
       targets.length === 1 ? `Filigrana sulla pagina ${targets[0]}` : `Filigrana su ${targets.length} pagine`,
       { type: "watermark", params: { count: targets.length, page: targets[0] as PageId } },
     );
+  }
+
+  /**
+   * The text of page `id` as it is in the current baseline (pending
+   * rotations, deletions and annotations aside): what a reader would copy,
+   * with the glyph and box behind every character (fractions of the page as
+   * shown). Read on the pool, once per page and baseline.
+   */
+  async getPageText(id: PageId): Promise<PageText> {
+    this.assertValidPage(id);
+    let entry = this.textCache.get(id);
+    if (entry?.bytes !== this.bytes) {
+      const bytes = this.bytes;
+      const created = { bytes, text: pageTextOnPool(bytes, id).then(readPageText) };
+      created.text.catch(() => {
+        if (this.textCache.get(id) === created) this.textCache.delete(id);
+      });
+      this.textCache.set(id, created);
+      entry = created;
+    }
+    return entry.text;
+  }
+
+  /**
+   * Every match of `query` in the document, pages in the order shown (pages
+   * marked for deletion included: the app greys them), each with its boxes
+   * (one per line it spans) and the text around it. `onPage` reports each
+   * page as it's read, for a progress bar on a long document; `signal`
+   * stops the search between pages (it rejects with an AbortError).
+   */
+  async searchText(
+    query: string,
+    options: SearchOptions & { onPage?: (done: number, total: number) => void; signal?: AbortSignal } = {},
+  ): Promise<SearchMatch[]> {
+    const pages = this.allPageIds();
+    const matches: SearchMatch[] = [];
+    if (!query.trim()) return matches;
+    let done = 0;
+    // A few pages at a time: the pool reads them in parallel, and a stop
+    // takes effect soon.
+    for (let i = 0; i < pages.length; i += 8) {
+      options.signal?.throwIfAborted();
+      const chunk = pages.slice(i, i + 8);
+      const texts = await Promise.all(chunk.map((page) => this.getPageText(page)));
+      chunk.forEach((page, index) => matches.push(...findInPage(page, texts[index]!, query, options)));
+      done += chunk.length;
+      options.onPage?.(done, pages.length);
+    }
+    return matches;
   }
 
   /**

@@ -1980,6 +1980,69 @@ async function main() {
     return croppedOk && resetOk && undoneOk && uniformOk && rejected && whole.mediaWidth > 0;
   }, fourPagesBytes);
 
+  // --- getPageText / searchText on the real engine: every page of the
+  // fixture reads "Test page"; matches come with a box where the words are.
+  results["searchText finds words on every page, with their boxes, folding case and accents"] = await page.evaluate(
+    async (bytes) => {
+      const { PdfDocument } = window.__pdfModel;
+      const doc = await PdfDocument.open(new Uint8Array(bytes));
+      const read = await doc.getPageText(2);
+      const all = await doc.searchText("TEST");
+      const box = all[0].rects[0];
+      const sensitive = await doc.searchText("TEST", { caseSensitive: true });
+      const inside = await doc.searchText("est", { wholeWord: true });
+      const phrase = await doc.searchText("t pa");
+      doc.deletePage(3); // still searched: the app shows it greyed
+      const ticks = [];
+      const withDeleted = await doc.searchText("page", { onPage: (done, total) => ticks.push(`${done}/${total}`) });
+      await doc.addPageLabels({ template: "Capitolo è", position: "bottom-center" });
+      const accents = await doc.searchText("capitolo e");
+      const strict = await doc.searchText("capitolo e", { accentSensitive: true });
+      return (
+        read.text === "Test page" &&
+        all.length === 4 &&
+        all.map((m) => m.page).join() === "1,2,3,4" &&
+        all[0].match === "Test" &&
+        all[0].after === " page" &&
+        box.x > 0.1 && box.x < 0.14 && box.width > 0.08 && box.y < 0.2 &&
+        sensitive.length === 0 &&
+        inside.length === 0 &&
+        phrase.length === 4 &&
+        withDeleted.length === 4 &&
+        ticks.at(-1) === "4/4" &&
+        accents.length === 3 && // not on page 3: page labels skip a page marked for deletion
+        strict.length === 0
+      );
+    },
+    fourPagesBytes,
+  );
+
+  // --- readPageText / findInPage on made-up glyphs: lines, spaces from gaps,
+  // a word hyphenated across lines, a ligature, one box per line.
+  results["text search joins lines, hyphenated words and ligatures"] = await page.evaluate(() => {
+    const { readPageText, findInPage } = window.__pdfModel;
+    const glyph = (s, x, y) => ({ s, x, y, w: 0.02, h: 0.03 });
+    const word = (text, x, y) => [...text].map((s, i) => glyph(s, x + i * 0.02, y));
+    const runs = [
+      { glyphs: [...word("Una", 0.1, 0.1), ...word("pa-", 0.2, 0.1)] }, // gap → space
+      { glyphs: word("gina", 0.1, 0.2) }, // next line
+      { glyphs: [glyph("\ufb01", 0.1, 0.3), ...word("ne", 0.12, 0.3)] }, // "fine" with the fi ligature
+    ];
+    const read = readPageText(runs);
+    const split = findInPage(1, read, "pagina");
+    const ligature = findInPage(1, read, "fine");
+    const across = findInPage(1, read, "una pa");
+    return (
+      read.text === "Una pa-\ngina\n\ufb01ne" &&
+      split.length === 1 &&
+      split[0].rects.length === 2 &&
+      ligature.length === 1 &&
+      ligature[0].rects.length === 1 &&
+      across.length === 1 &&
+      findInPage(1, read, "   ").length === 0
+    );
+  });
+
   results["annotations are pending, undoable edits with readable history labels"] = await page.evaluate(
     async (bytes) => {
       const { PdfDocument } = window.__pdfModel;
