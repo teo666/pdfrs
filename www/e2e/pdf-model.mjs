@@ -2249,6 +2249,25 @@ async function main() {
     ) || { shape, boxes: diff.boxes };
   });
 
+  // --- Deleting only the last pages: the file loses them too. The pages
+  // left still run 1, 2, 3 in order, and that alone used to look like
+  // "nothing to recompose": the thumbnails went, the pages stayed.
+  results["deleting only the last pages takes them out of the file"] = await page.evaluate(async (bytes) => {
+    const { PdfDocument } = window.__pdfModel;
+    const pagesIn = async (data) => (await PdfDocument.open(data)).pages().length;
+    const doc = await PdfDocument.open(new Uint8Array(bytes));
+    doc.deletePage(4);
+    const exported = await pagesIn(await doc.exportBytes());
+    await doc.commit();
+    const committed = await pagesIn(doc.getBytes());
+    const two = await PdfDocument.open(new Uint8Array(bytes));
+    two.deletePage(3);
+    two.deletePage(4);
+    await two.commit();
+    const lastTwo = await pagesIn(two.getBytes());
+    return (exported === 3 && committed === 3 && doc.pages().length === 3 && lastTwo === 2) || { exported, committed, lastTwo };
+  }, fourPagesBytes);
+
   results["annotations are pending, undoable edits with readable history labels"] = await page.evaluate(
     async (bytes) => {
       const { PdfDocument } = window.__pdfModel;

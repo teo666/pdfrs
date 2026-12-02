@@ -2524,9 +2524,13 @@ export class PdfDocument {
     let bytes = await this.editedBaseline();
 
     // Skip compose_pdf entirely if nothing actually changed the page
-    // sequence - no deletions *and* no reordering (surviving ids still run
-    // 1, 2, 3... in order).
-    const isUnchangedOrder = survivingIds.every((id, index) => id === index + 1);
+    // sequence - no deletions *and* no reordering: the surviving ids run 1,
+    // 2, 3... in order *and* are all of the baseline's pages. Without the
+    // count, deleting only the last pages (or a photo page replaced at the
+    // end) left them in the file: 1, 2, 3 of 5 still "runs in order".
+    const baselinePages = await page_count(this.bytes);
+    const isUnchangedOrder =
+      survivingIds.length === baselinePages && survivingIds.every((id, index) => id === index + 1);
     if (!isUnchangedOrder) {
       const layout = survivingIds.map((id) => ({ source: 0, page: id }));
       bytes = await compose_pdf([bytes], layout);
