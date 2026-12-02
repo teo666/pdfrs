@@ -7,7 +7,10 @@
 // the rotation survived into the merged result.
 //
 // Run with `pnpm test:editor` (starts its own Vite dev server on port 5185).
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
+
+// PW_BROWSER=firefox (or webkit) runs it in another browser; Chromium by default.
+const engine = { chromium, firefox, webkit }[process.env.PW_BROWSER ?? "chromium"] ?? chromium;
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +44,7 @@ const vite = spawn(viteBin, ["--port", String(port), "--strictPort"], {
 async function main() {
   await waitForServer(baseUrl, 20_000);
 
-  const browser = await chromium.launch();
+  const browser = await engine.launch();
   const page = await browser.newPage();
   const consoleErrors = [];
   page.on("console", (msg) => {

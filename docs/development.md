@@ -32,7 +32,7 @@ cargo test
 (cd www && pnpm test:model && pnpm test:e2e && pnpm test:editor)
 ```
 
-In CI ci sono anche i test di `tests/web.rs` in Chrome e Firefox (`wasm-pack test --headless`). `scripts/check-size.mjs` scrive la tabella delle dimensioni (grezze e gzip) nel riepilogo della job e fallisce se un binario supera il suo limite in `size-budget.json`: un limite si alza apposta, nel commit che fa crescere il binario, dicendo perché.
+In CI ci sono anche i test di `tests/web.rs` in Chrome e Firefox (`wasm-pack test --headless`), e quelli di `www/` girano in Chromium e in Firefox. In locale si sceglie il browser con `PW_BROWSER=firefox pnpm test:model` (anche `webkit`), dopo `pnpm exec playwright install firefox`. `scripts/check-size.mjs` scrive la tabella delle dimensioni (grezze e gzip) nel riepilogo della job e fallisce se un binario supera il suo limite in `size-budget.json`: un limite si alza apposta, nel commit che fa crescere il binario, dicendo perché.
 
 ### Pubblicare `pdfrs.js` su npm
 

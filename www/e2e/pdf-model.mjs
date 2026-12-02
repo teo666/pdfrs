@@ -5,7 +5,10 @@
 // Node-only unit test runner.
 //
 // Run with `pnpm test:model` (starts its own Vite dev server on port 5184).
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
+
+// PW_BROWSER=firefox (or webkit) runs it in another browser; Chromium by default.
+const engine = { chromium, firefox, webkit }[process.env.PW_BROWSER ?? "chromium"] ?? chromium;
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,7 +42,7 @@ const vite = spawn(viteBin, ["--port", String(port), "--strictPort"], {
 async function main() {
   await waitForServer(baseUrl, 20_000);
 
-  const browser = await chromium.launch();
+  const browser = await engine.launch();
   const page = await browser.newPage();
   const consoleErrors = [];
   page.on("console", (msg) => {
@@ -729,6 +732,12 @@ async function main() {
         // The end-of-line before "endstream" isn't part of the data.
         while (end > start && (text[end - 1] === "\n" || text[end - 1] === "\r")) end--;
         const data = pdf.slice(start, end);
+        // Only what starts like zlib is inflated: Firefox logs a failed
+        // inflate as a console error even when it's caught.
+        if (data[0] !== 0x78) {
+          out.push(new TextDecoder("latin1").decode(data));
+          continue;
+        }
         try {
           const inflated = new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate")));
           out.push(new TextDecoder("latin1").decode(await inflated.arrayBuffer()));
