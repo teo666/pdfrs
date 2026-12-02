@@ -40,6 +40,7 @@ Ogni punto ha il suo piano in [`docs/piani/`](docs/piani/README.md), dove ci son
 - [x] **Oscuramento vero** — motore e modello (#32), strumento «Oscura» nell'app (teo666/pdfrs-app#31).
 - [x] **Ottimizza il file** — motore (#35) e modello (#36, con le limitazioni che ora restano nelle copie compresse), strumento «Alleggerisci» nell'app (teo666/pdfrs-app#33).
 - [x] **Confronta due versioni** — modello (#33), vista di confronto nell'app (teo666/pdfrs-app#32).
+- [x] **Duplica pagine** — una pagina o un blocco consecutivo, dalla barra delle pagine selezionate: `duplicatePages` nel modello, le copie subito dopo il blocco con quello che è in sospeso su di loro.
 
 Le PR senza repository sono di teo666/pdfrs. Tutte in catena, da verificare e mergiare in ordine (vedi [`docs/piani/README.md`](docs/piani/README.md)). Corretto per strada: eliminare le ultime pagine le lasciava nel file (#40).
 
