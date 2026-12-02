@@ -15,6 +15,8 @@ pub mod metadata;
 pub mod nup;
 pub mod outline;
 #[cfg(feature = "preview")]
+pub mod page_text;
+#[cfg(feature = "preview")]
 pub mod preview;
 pub mod rotate;
 pub mod split;

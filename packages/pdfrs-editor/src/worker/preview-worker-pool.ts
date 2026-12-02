@@ -38,6 +38,7 @@
 import { createPdfrsWorker } from "./create-pdfrs-worker";
 import type { WorkerRequest, WorkerResponse } from "./worker-protocol";
 import type { CropRect } from "../pdf-model/types";
+import type { TextRun } from "../pdf-model/text-search";
 
 declare global {
   interface Window {
@@ -64,7 +65,7 @@ interface RenderJob {
    * A PNG (thumbnails, cached compactly), an ImageBitmap (a page shown big,
    * see renderPageBitmapOnPool) or where the content is (contentBoundsOnPool).
    */
-  kind: "png" | "bitmap" | "bounds";
+  kind: "png" | "bitmap" | "bounds" | "text";
   resolve: (result: unknown) => void;
   reject: (err: Error) => void;
 }
@@ -100,6 +101,7 @@ const METHOD_OF: Record<RenderJob["kind"], string> = {
   png: "render_held_page",
   bitmap: "render_held_page_bitmap",
   bounds: "content_bounds_held",
+  text: "page_text_held",
 };
 
 const workers: Worker[] = [];
@@ -383,6 +385,20 @@ export function contentBoundsOnPool(bytes: Uint8Array, page: number): Promise<Cr
   ensurePoolSize(1);
   const done = new Promise<CropRect | null>((resolve, reject) => {
     queue.push({ bytes, page, scale: 0, kind: "bounds", resolve: (found) => resolve((found as CropRect | null) ?? null), reject });
+  });
+  pump();
+  return done;
+}
+
+/**
+ * The text of `page` with each glyph's box (see `page_text` in the engine),
+ * on the pool, from a document a worker already holds; queued like a
+ * thumbnail.
+ */
+export function pageTextOnPool(bytes: Uint8Array, page: number): Promise<TextRun[]> {
+  ensurePoolSize(1);
+  const done = new Promise<TextRun[]>((resolve, reject) => {
+    queue.push({ bytes, page, scale: 0, kind: "text", resolve: (runs) => resolve((runs as TextRun[]) ?? []), reject });
   });
   pump();
   return done;

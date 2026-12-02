@@ -7,6 +7,16 @@
 export { EmptyDocumentError, PdfDocument, type GetPreviewsOptions } from "./pdf-model/PdfDocument";
 export { PdfEditor, WrongPasswordError } from "./pdf-model/PdfEditor";
 export type * from "./pdf-model/types";
+export {
+  findInPage,
+  readPageText,
+  boxesOf,
+  type PageText,
+  type SearchMatch,
+  type SearchOptions,
+  type TextGlyph,
+  type TextRun,
+} from "./pdf-model/text-search";
 
 // The low-level operations (merge_pdfs, nup_pdf, ...) live in the
 // "pdfrs-editor/operations" subpath; only their option types are re-exported here.

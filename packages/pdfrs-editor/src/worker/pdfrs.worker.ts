@@ -154,6 +154,10 @@ async function callMethod(method: string, args: unknown[]): Promise<unknown> {
     const [key, page, scale] = args as [number, number, number];
     return withHeldDocument(key, (document) => document.render_page(page, scale));
   }
+  if (method === "page_text_held") {
+    const [key, page] = args as [number, number];
+    return withHeldDocument(key, (document) => document.page_text(page));
+  }
   if (method === "content_bounds_held") {
     const [key, page] = args as [number, number];
     return withHeldDocument(key, (document) => document.content_bounds(page, undefined, undefined, undefined));

@@ -36,7 +36,7 @@ Ogni punto ha il suo piano in [`docs/piani/`](docs/piani/README.md), dove ci son
 - [ ] **e2e dell'app in CI** — Chromium su ogni PR, poi Firefox e WebKit (piano 5, insieme al punto 17).
 - [ ] **Store e visualizzatore divisi** — `stores/editor.ts` in moduli dietro la stessa facciata, `PageViewer.vue` in composable e barre (piano 5).
 - [ ] **Apri con e Salva** — `file_handlers` e `launchQueue`, ⌘S sul file aperto con File System Access, indicatore «non salvato», avviso alla chiusura; poi `share_target` (piano 1).
-- [ ] **Testo con posizione, cerca e seleziona** — `PageText` nel modello, barra di ricerca con le occorrenze evidenziate, testo copiabile nel visualizzatore (piano 2).
+- [ ] **Testo con posizione, cerca e seleziona** — Fatti motore e modello: `PreviewDocument.page_text` (glifi con Unicode e riquadro), `PdfDocument.getPageText` e `searchText` (maiuscole, accenti, parola intera, legature, parole spezzate a fine riga). Mancano la barra di ricerca e la selezione nell'app. — `PageText` nel modello, barra di ricerca con le occorrenze evidenziate, testo copiabile nel visualizzatore (piano 2).
 - [ ] **Oscuramento vero** — `redact_pdf` toglie testo, immagini e tracciati sotto le aree, con verifica dopo; segni in sospeso, applicazione annullabile (piano 2).
 - [ ] **Ottimizza il file** — `optimize_pdf` senza perdita (duplicati, filtri, object stream) e un solo strumento «Alleggerisci» con le immagini (piano 4).
 - [ ] **Confronta due versioni** — pagine allineate e zone cambiate evidenziate (piano 4).

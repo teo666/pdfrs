@@ -550,6 +550,16 @@ impl PreviewDocument {
     /// left, for a page shown at once: no PNG to encode and decode again
     /// (`new ImageData(new Uint8ClampedArray(p.data.buffer), p.width, p.height)`
     /// in a browser). Every pixel is opaque.
+    /// The text of `page`, as an array of runs (one per text-showing
+    /// operation, in drawing order), each `{ glyphs: [{ s, x, y, w, h }] }`:
+    /// what each glyph reads as (usually one character) and its box as
+    /// fractions of the page as shown, from the top-left corner. Invisible
+    /// OCR text is included; glyphs with no known Unicode are left out.
+    pub fn page_text(&self, page: u32) -> std::result::Result<JsValue, JsValue> {
+        let runs = self.0.page_text(page)?;
+        serde_wasm_bindgen::to_value(&runs).map_err(|err| PdfrsError::Options(err.to_string()).into())
+    }
+
     /// Where `page`'s content is: `{ x, y, width, height }` as fractions of
     /// the page as shown (what `crop_pages` takes), or `null` for a blank
     /// page. Read off the page drawn at about `long_side` pixels (default

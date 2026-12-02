@@ -128,6 +128,15 @@ impl PreviewDocument {
         }))
     }
 
+    /// The text of `page` with where each glyph is, as fractions of the
+    /// page as shown (see `page_text`).
+    pub fn page_text(&self, page: u32) -> Result<Vec<crate::operations::page_text::TextRun>> {
+        let index = page.checked_sub(1).ok_or(PdfrsError::PageNotFound(page))? as usize;
+        let pages = self.parsed.borrow_owner().pages();
+        let page_obj = pages.get(index).ok_or(PdfrsError::PageNotFound(page))?;
+        Ok(crate::operations::page_text::page_text(page_obj))
+    }
+
     /// The page drawn, before it's encoded.
     fn draw(&self, page: u32, scale: f32) -> Result<hayro::vello_cpu::Pixmap> {
         let index = page.checked_sub(1).ok_or(PdfrsError::PageNotFound(page))? as usize;
