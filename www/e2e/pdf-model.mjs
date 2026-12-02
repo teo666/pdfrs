@@ -165,6 +165,78 @@ async function main() {
     [tenPagesBytes, photoJpgBytes],
   );
 
+  // --- A big document goes to only as many workers as the copy budget
+  // allows (here made small, so that a ten-page file counts as big): its
+  // bytes are sent that many times, every page still arrives, and a second
+  // document queued at the same time gets its own copies and isn't held up.
+  // Without the override a small file still spreads over the pool.
+  results["pool sends a big document to only as many workers as its copy budget allows"] = await page.evaluate(
+    async ([ten, four]) => {
+      const { PdfDocument } = window.__pdfModel;
+      const sent = () => window.__pdfrsPreviewBytesSent ?? 0;
+      try {
+        window.__pdfrsPreviewCopyBudget = ten.length * 2;
+        const doc = await PdfDocument.open(new Uint8Array(ten));
+        const before = sent();
+        const previews = await doc.getPreviews(0.31);
+        const twoCopies = sent() - before === 2;
+
+        window.__pdfrsPreviewCopyBudget = 1;
+        const a = await PdfDocument.open(new Uint8Array(ten));
+        const b = await PdfDocument.open(new Uint8Array(four));
+        const beforeBoth = sent();
+        const [pa, pb] = await Promise.all([a.getPreviews(0.32), b.getPreviews(0.32)]);
+        const oneEach = sent() - beforeBoth === 2;
+
+        delete window.__pdfrsPreviewCopyBudget;
+        const free = await PdfDocument.open(new Uint8Array(ten));
+        const beforeFree = sent();
+        await free.getPreviews(0.33);
+        const spread = (window.__pdfrsLastPreviewPoolSize ?? 0) < 3 || sent() - beforeFree >= 3;
+
+        return (
+          twoCopies &&
+          previews.length === 10 &&
+          previews.every((p) => p.png.length > 0) &&
+          oneEach &&
+          pa.length === 10 &&
+          pb.length === 4 &&
+          spread
+        );
+      } finally {
+        delete window.__pdfrsPreviewCopyBudget;
+      }
+    },
+    [tenPagesBytes, fourPagesBytes],
+  );
+
+  // --- The ramp: a document with a long queue gets one more worker at a
+  // time, past where it started, but never past the memory allowed (here
+  // four copies). Started at one copy so the growth can be seen on a small
+  // file; with a single job at a time it never grows.
+  results["pool adds workers to a document while its queue stays long, up to its memory"] = await page.evaluate(
+    async (ten) => {
+      const { PdfDocument } = window.__pdfModel;
+      const copiesOf = () => Math.max(0, ...Object.values(window.__pdfrsPoolCopies ?? {}));
+      try {
+        window.__pdfrsPoolPolicy = { kind: "ramp", start: 1, memory: ten.length * 4, backlog: 1 };
+        window.__pdfrsPoolCopies = {};
+        const one = await PdfDocument.open(new Uint8Array(ten));
+        for (const page of [1, 2, 3, 4]) await one.getPreview(page, 0.21);
+        const alone = copiesOf();
+
+        window.__pdfrsPoolCopies = {};
+        const doc = await PdfDocument.open(new Uint8Array(ten));
+        const previews = await doc.getPreviews(0.22);
+        const grown = copiesOf();
+        return alone === 1 && grown > 1 && grown <= 4 && previews.length === 10 && previews.every((p) => p.png.length > 0);
+      } finally {
+        delete window.__pdfrsPoolPolicy;
+      }
+    },
+    tenPagesBytes,
+  );
+
   // --- A pool worker keeps a few documents, read once (PreviewDocument):
   // it lets go of the oldest ones as new ones come (freeing what they took in
   // the wasm memory), reads them again when asked, and still draws the same

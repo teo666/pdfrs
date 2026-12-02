@@ -67,5 +67,6 @@ In ordine di priorità suggerito.
 
 ## Ottimizzazioni future
 
+- [x] **Quante copie di un documento ai worker** — un tetto all'inizio (`COPY_BUDGET`, 96 MB, almeno 2 copie: il libro da 44 MB parte con 2 worker, la prima miniatura da ~90–250 a ~42 ms), poi una rampa: un worker in più alla volta finché la coda resta lunga, fino a 400 MB di copie. Misurato con `www/e2e/pool-policy-bench.mjs`: stesso primo schermo, passaggio in secondo piano circa −40% sul libro da 44 MB e −27% sul file da 104 MB. Vedi `docs/development.md`.
 - [x] **Documento già letto tenuto nel worker, lato Rust** — `PreviewDocument` (`src/operations/preview.rs`, esportato in wasm): legge il file una volta e tiene `Pdf` e `RenderCache`; il worker lo tiene al posto dei byte e lo libera (`free()`) quando il pool gli dice `release`. Misurato con `www/e2e/preview-bench.mjs` su un solo worker: libro da 44 MB da ~38 a ~31 ms per miniatura, 8 MB da ~24,5 a ~21, file piccoli invariati. Il resto è il disegno della pagina in sé.
 
