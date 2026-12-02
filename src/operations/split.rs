@@ -1,6 +1,7 @@
 use lopdf::Document;
 
 use crate::error::{PdfrsError, Result};
+use crate::operations::forms;
 
 /// A 1-indexed, inclusive page range, e.g. `PageRange { start: 1, end: 3 }` keeps pages 1..=3.
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
@@ -31,7 +32,16 @@ pub fn split(doc: &Document, ranges: &[PageRange]) -> Result<Vec<Document>> {
             let pages_to_remove: Vec<u32> = (1..=page_count)
                 .filter(|n| *n < range.start || *n > range.end)
                 .collect();
+            // The form's widgets on the pages that go, and the fields left
+            // without any: /Fields would keep them in the file.
+            let pages = out.get_pages();
+            let leaving = forms::widgets_leaving(
+                &out.objects,
+                pages_to_remove.iter().filter_map(|n| pages.get(n).copied()),
+                (range.start..=range.end).filter_map(|n| pages.get(&n).copied()),
+            );
             out.delete_pages(&pages_to_remove);
+            forms::prune_fields(&mut out, &leaving)?;
             out.prune_objects();
             out.renumber_objects();
             out.compress();

@@ -120,6 +120,10 @@ pub fn nup(doc: &Document, options: NUpOptions) -> Result<Document> {
 
     // Clone the source document so we keep all existing resources (fonts, images, forms).
     let mut out_doc = doc.clone();
+    // A form's fields are drawn into their pages first: the sheets are
+    // new pages, which carry no widgets, so the fields and their values
+    // would otherwise vanish.
+    crate::operations::forms::flatten(&mut out_doc, None)?;
 
     // 1. Convert all source pages to Form XObjects
     let mut pages_info = Vec::with_capacity(source_pages.len());

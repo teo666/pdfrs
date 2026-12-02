@@ -12,6 +12,7 @@
 - `optimize_pdf(file, options?)`: a lighter copy that loses nothing. Thumbnails and private application data go, old filters and unfiltered streams become Flate, identical objects (fonts, images, page contents) are stored once, and the file is saved with object streams. Reports what it did, whether the file is signed, and the fonts embedded whole. XMP metadata stays unless `removeXmp`.
 - `read_form(file)`: the PDF's form (AcroForm): every field in tab order with its full name, kind, value, options, flags, font and widgets (boxes as fractions of the page as shown), and whether the form also has XFA, is signed or has scripts.
 - `fill_form(file, values)`: fills fields by full name, writing `/V` and `/AS` and drawing the appearances of the fields filled and of those without one, in a standard font. Values are all checked first; a hybrid XFA form loses its XFA.
+- `flatten_form(file, names?)`: draws the form's fields (all, or those named) into their pages as they look, and drops them as fields.
 - `PreviewDocument.page_text(page)` (`full` build): a page's text, each glyph with what it reads as and its box on the page as shown, invisible OCR text included.
 - `PreviewDocument.content_bounds(page)` (`full` build): where a page's content is, read off the page as drawn, for cropping white margins away.
 - `PreviewDocument.render_page_pixels(page, scale)` (`full` build): a page as raw RGBA pixels (`PagePixels`: `width`, `height`, `data`), for a page shown big without encoding and decoding a PNG.
@@ -37,6 +38,7 @@
 - `annotate_pdf`: each annotation can also take `opacity` and `layer` (`"over"` or `"under"` the content).
 - `list_images`: each placement also has `clipped` (a clipping path applies where it's drawn) and `rotation`.
 - `read_outline` / `write_outline`: entries keep their web link (`uri`), `color`, `bold` and `italic`.
+- `merge_pdfs` and `compose_pdf` keep every source's form fields, not just the first's: a root field whose name an earlier file already uses gets a suffix (`_2`). `compose_pdf` and `split_pdf` drop the fields left without widgets on the pages kept. `nup_pdf` and `booklet_pdf` flatten the form first, so the values stay on the sheets.
 - Stamps, text, images, N-up and booklet now work on the part of the page shown (CropBox within MediaBox), as the previews do.
 
 ### Faster previews

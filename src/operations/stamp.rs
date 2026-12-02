@@ -433,7 +433,7 @@ fn add_image_object(doc: &mut Document, pixels: &[u8], width: u32, height: u32) 
 /// inherited dictionary is *copied*, not referenced, because it's shared with
 /// every other page under the same `/Pages` node: adding the signature's
 /// XObject to it would add the signature to all of them.
-fn materialize_inherited_resources(doc: &mut Document, page_id: ObjectId) -> Result<()> {
+pub(crate) fn materialize_inherited_resources(doc: &mut Document, page_id: ObjectId) -> Result<()> {
     let has_own = doc
         .get_dictionary(page_id)
         .map(|page| page.has(b"Resources"))

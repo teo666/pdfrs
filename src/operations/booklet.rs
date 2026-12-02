@@ -82,6 +82,10 @@ pub fn booklet(doc: &Document, options: BookletOptions) -> Result<Document> {
     let sheet_count = padded_count / 4;
 
     let mut out_doc = doc.clone();
+    // A form's fields are drawn into their pages first: the sheets are
+    // new pages, which carry no widgets, so the fields and their values
+    // would otherwise vanish.
+    crate::operations::forms::flatten(&mut out_doc, None)?;
 
     // 1. Convert all existing pages to Form XObjects
     let mut pages_info = Vec::with_capacity(page_count);

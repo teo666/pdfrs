@@ -1,8 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use lopdf::{Document, Object, ObjectId};
 
 use crate::error::{PdfrsError, Result};
+use crate::operations::forms;
 
 /// Concatenates the pages of several PDF documents, in the given order, into one document.
 pub fn merge(docs: Vec<Document>) -> Result<Document> {
@@ -14,9 +15,14 @@ pub fn merge(docs: Vec<Document>) -> Result<Document> {
     let mut documents_pages = Vec::new();
     let mut documents_objects = BTreeMap::new();
 
-    for mut doc in docs {
+    // The forms of all the documents become one (see `forms::take_form`).
+    let mut forms_parts = Vec::new();
+    let mut field_names = HashSet::new();
+
+    for (index, mut doc) in docs.into_iter().enumerate() {
         doc.renumber_objects_with(max_id);
         max_id = doc.max_id + 1;
+        forms_parts.extend(forms::take_form(&mut doc, &mut field_names, index > 0));
 
         for (_, object_id) in doc.get_pages() {
             documents_pages.push((object_id, doc.get_object(object_id)?.to_owned()));
@@ -83,6 +89,12 @@ pub fn merge(docs: Vec<Document>) -> Result<Document> {
         let mut dictionary = dictionary.clone();
         dictionary.set("Pages", pages_id);
         dictionary.remove(b"Outlines");
+        match forms::merge_forms(forms_parts) {
+            Some(form) => dictionary.set("AcroForm", form),
+            None => {
+                dictionary.remove(b"AcroForm");
+            }
+        }
         document.objects.insert(catalog_id, Object::Dictionary(dictionary));
     }
 

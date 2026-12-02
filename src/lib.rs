@@ -229,6 +229,22 @@ pub async fn fill_form(file: Uint8Array, values: JsValue) -> std::result::Result
     Ok(save(&mut doc)?)
 }
 
+/// Flattens a PDF's form: the fields named in `names` (an array of full
+/// names; all of them when `null`/absent) are drawn into their pages as
+/// they look and stop being fields. Their widgets and the fields go, and
+/// the AcroForm too once no field is left.
+#[wasm_bindgen]
+pub async fn flatten_form(file: Uint8Array, names: JsValue) -> std::result::Result<Uint8Array, JsValue> {
+    let names: Option<Vec<String>> = if names.is_undefined() || names.is_null() {
+        None
+    } else {
+        Some(parse_options(names)?)
+    };
+    let mut doc = load(&file.to_vec())?;
+    operations::forms::flatten(&mut doc, names.as_deref())?;
+    Ok(save(&mut doc)?)
+}
+
 /// Encrypts a PDF file with AES-256. `user_password` is required to open the
 /// document; `owner_password` opens it with everything allowed, and is what
 /// lifts the restrictions. `options` (optional) is
