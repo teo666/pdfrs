@@ -361,6 +361,34 @@ const updated = await replace_image(bytes, images[0].key, logoPng);
 const { bytes: lighter, recompressed } = await compress_images(bytes, { level: "small" });
 ```
 
+## `optimize_pdf(file: Uint8Array, options?): Promise<{ bytes, bytesBefore, bytesAfter, removed, deduplicated, recompressed, signed, encrypted, fullFonts, fullFontBytes }>`
+
+Una copia più leggera **senza perdere niente**: quello che si vede resta identico. Anche nella build "core". In ordine:
+
+1. toglie le miniature delle pagine (`/Thumb`) e i dati privati delle applicazioni (`/PieceInfo`, nel catalogo, nelle pagine e nei Form);
+2. converte in Flate i filtri vecchi (ASCIIHex, ASCII85, LZW, RunLength). Le foto e le scansioni (DCT, JPX, JBIG2, CCITT) restano byte per byte: si toglie solo un eventuale filtro di testo davanti;
+3. comprime con Flate gli stream senza filtro;
+4. elimina gli oggetti che nessuno usa più e **unisce gli oggetti identici**: stream (contenuti, immagini, file dei font, Form), font, descrittori, codifiche, stati grafici e spazi colore. Un documento unito a sé stesso torna circa alla dimensione di una copia. Pagine, annotazioni, campi modulo ed elementi di struttura non si uniscono mai;
+5. salva con object stream e cross-reference stream (PDF 1.5).
+
+`options` è `{ removeXmp?: boolean, maxCompression?: boolean }`, entrambi spenti:
+- `removeXmp`: toglie anche i metadati XMP (`/Metadata`). Di default restano, perché un PDF/A ne ha bisogno. Lo stream XMP non viene mai compresso, come chiede PDF/A, e un PDF/A-1 si salva senza object stream (PDF 1.4).
+- `maxCompression`: ricomprime al livello massimo gli stream Flate senza predittore, se diventano almeno il 5% più piccoli. È più lento: sul libro da 44 MB (build nativa) 3,7 s invece di 0,13, per 39,2 MB invece di 42,5.
+
+Il report:
+- `removed`: oggetti tolti (non raggiungibili, miniature, dati privati, XMP se chiesto), esclusi quelli uniti;
+- `deduplicated`: oggetti uniti a uno identico;
+- `recompressed`: stream compressi meglio;
+- `signed`: il file è firmato. Dopo questa operazione, come dopo ogni modifica, le firme non sono più valide;
+- `encrypted`: il file era cifrato (limitazioni senza password di apertura). Il risultato non lo è: `restore_encryption(file, bytes)` rimette le limitazioni, ma senza object stream;
+- `fullFonts`, `fullFontBytes`: font incorporati interi invece che come sottoinsieme, e quanto pesano. Questa funzione non li riduce.
+
+Un file che si apre solo con una password viene rifiutato: va prima sbloccato con `decrypt_pdf`.
+
+```ts
+const { bytes: lighter, bytesBefore, bytesAfter, signed } = await optimize_pdf(bytes);
+```
+
 ## `render_page_preview(file: Uint8Array, page: number, scale: number): Promise<Uint8Array>`
 
 > Dietro la feature Cargo `preview` (attiva di default, ma assente in una build "core" - vedi docs/architecture.md). Nel frontend `www/`, chiamarla è ciò che fa scaricare `pdfrs-full` (`pkg-full/`, ~4.3MB) al posto del solo pacchetto `pdfrs` core - vedi docs/development.md.
