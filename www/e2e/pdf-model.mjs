@@ -2126,6 +2126,10 @@ async function main() {
     const split = findInPage(1, read, "pagina");
     const ligature = findInPage(1, read, "fine");
     const across = findInPage(1, read, "una pa");
+    // On a page turned a quarter the line runs down the page shown: the
+    // glyphs are wide and short, one under the other.
+    const down = (text, y) => [...text].map((ch, i) => ({ s: ch, x: 0.8, y: y + i * 0.02, w: 0.03, h: 0.02 }));
+    const vertical = readPageText([{ glyphs: [...down("Ciao", 0.1), ...down("mondo", 0.1 + 4 * 0.02 + 0.01)] }]);
     return (
       read.text === "Una pa-\ngina\n\ufb01ne" &&
       split.length === 1 &&
@@ -2133,7 +2137,9 @@ async function main() {
       ligature.length === 1 &&
       ligature[0].rects.length === 1 &&
       across.length === 1 &&
-      findInPage(1, read, "   ").length === 0
+      findInPage(1, read, "   ").length === 0 &&
+      vertical.text === "Ciao mondo" &&
+      findInPage(1, vertical, "ciao mondo")[0].rects.length === 1
     );
   });
 
@@ -2266,6 +2272,50 @@ async function main() {
     await two.commit();
     const lastTwo = await pagesIn(two.getBytes());
     return (exported === 3 && committed === 3 && doc.pages().length === 3 && lastTwo === 2) || { exported, committed, lastTwo };
+  }, fourPagesBytes);
+
+  // --- duplicatePages: a block of pages next to each other copied right
+  // after itself, with what's pending on them; one undo step; pages that
+  // aren't next to each other refused.
+  results["duplicatePages copies a block after itself, with its pending edits"] = await page.evaluate(async (bytes) => {
+    const { PdfDocument } = window.__pdfModel;
+    const doc = await PdfDocument.open(new Uint8Array(bytes));
+    await doc.addPageLabels({ template: "P{n}", position: "top-center" });
+    doc.rotatePage(3, 90);
+    const asset = doc.addAsset(window.__redSquare());
+    doc.addAnnotation({ page: 3, asset, x: 0.1, y: 0.1, width: 0.2 });
+    const copies = await doc.duplicatePages([2, 3]);
+    const order = doc.pages().map((p) => p.id).join();
+    const rotated = doc.pages().find((p) => p.id === copies[1]).pendingRotation;
+    const onCopy = doc.annotations().filter((a) => a.page === copies[1]).length;
+    const step = doc.history().at(-1).label;
+
+    let refused = false;
+    try {
+      await doc.duplicatePages([1, 3]);
+    } catch {
+      refused = true;
+    }
+
+    doc.undo();
+    const undone = doc.pages().length;
+    doc.redo();
+    const redone = doc.pages().length === 6 && doc.pages().find((p) => p.id === copies[1]).pendingRotation === 90;
+
+    await doc.commit();
+    const labels = [];
+    for (const page of doc.pages()) labels.push((await doc.getPageText(page.id)).text.match(/P\d/)?.[0]);
+    const result = { order, rotated, onCopy, step, refused, undone, redone, labels: labels.join(" ") };
+    return (
+      order === `1,2,3,${copies[0]},${copies[1]},4` &&
+      rotated === 90 &&
+      onCopy === 1 &&
+      step === "Duplica le pagine 2-3" &&
+      refused &&
+      undone === 4 &&
+      redone &&
+      result.labels === "P1 P2 P3 P2 P3 P4"
+    ) || result;
   }, fourPagesBytes);
 
   results["annotations are pending, undoable edits with readable history labels"] = await page.evaluate(
