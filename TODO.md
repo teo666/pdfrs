@@ -19,10 +19,10 @@ I punti decisi, nell'ordine in cui si fanno. Ogni PR spunta il suo.
 11. [x] **Filigrana con un'immagine** — `watermark_image_pdf` usa la stessa geometria della filigrana di testo, ora condivisa (`placements`). La dimensione è «adatta alla pagina» o una quota della larghezza. Un solo oggetto immagine per tutte le pagine, con la sua trasparenza. Nel modello c'è `addImageWatermark`. Nello strumento «Filigrana» dell'app c'è la scelta «Testo | Immagine», con l'anteprima.
 12. [x] **Permessi che restano dopo una modifica** — `restore_encryption` ricifra un file modificato come l'originale (stesso stato di cifratura di lopdf, `/ID` compreso), senza conoscere la password di proprietario. Il modello lo fa da solo, al commit e allo scaricamento, per i file che si aprono senza password; `dropRestrictions` le toglie, e si può annullare. Nell'app la nota di «Proteggi» e «Proprietà» dice che restano e ha «Togli le limitazioni».
 13. [x] **Numeri di pagina e intestazioni** — `page_labels_pdf` scrive un testo breve per pagina, in uno dei sei punti. `PdfDocument.addPageLabels` compone «{n}» e «{total}» nell'ordine mostrato, senza le pagine da eliminare, con un numero di partenza e la possibilità di saltare la prima pagina. Si applica subito ed è annullabile. Nell'app c'è lo strumento «Numeri», con modelli pronti, testo libero con `{date}`, posizione e anteprima.
-14. [ ] **Ritaglio della pagina** (CropBox) — togliere i margini bianchi o tenere solo una parte della pagina. Fatti motore e modello: `crop_pages`, `page_boxes`, `PreviewDocument.content_bounds`; `PdfDocument.cropPages`, `cropToContent` (con margine e «stesso riquadro»), `resetCrop`, `getPageBoxes`, subito e annullabili, con le annotazioni in sospeso che restano dove sono sulla carta. Manca lo strumento nell'app (piano 3).
-15. [ ] **Moduli PDF** — compilare i campi di un modulo (AcroForm). Fatti nel motore `read_form` (campi nell'ordine di tabulazione, valori, opzioni, widget in frazioni della pagina come si vede), `fill_form` (valori e aspetti generati, caselle e radio, XFA ibrido tolto) e `flatten_form`; merge e compose uniscono i moduli rinominando i campi in conflitto, compose e split tolgono i campi rimasti senza pagine, N per foglio e libretto appiattiscono prima. Nel modello `PdfDocument.getForm`, `setFieldValue` (pendente, un passo di cronologia per campo), `resetFieldValue`, `flattenForm` (subito), `canFillForm`; pannello «Moduli» in `www/`. Manca l'app (`FormLayer`, `FormTool`, piano 3).
-16. [ ] **Manopola di rotazione delle firme** — in `AnnotationLayer` sta sempre sopra il riquadro: una firma in cima alla pagina la porta sotto le barre del visualizzatore. Stessa regola delle immagini del PDF (`ImageLayer`: sopra, dentro i riquadri grandi, sotto quelli in cima).
-17. [ ] **e2e dell'app anche su Firefox e WebKit** — i test di `www/` del motore girano già anche su Firefox, in locale (`PW_BROWSER=firefox`) e in CI; resta l'app. In locale — oggi girano solo su Chromium, perché i browser di Playwright non sono installati (`pnpm exec playwright install`); poi farli girare anche in CI.
+14. [x] **Ritaglio della pagina** (CropBox) — motore e modello in teo666/pdfrs#30 (`crop_pages`, `page_boxes`, `content_bounds`; `cropPages`, `cropToContent`, `resetCrop`), lo strumento «Ritaglia» nell'app in teo666/pdfrs-app#29.
+15. [x] **Moduli PDF** (AcroForm) — motore in #37 e #38 (`read_form`, `fill_form` con gli aspetti, `flatten_form`; i campi restano in unione, divisione e composizione), modello in #39, nell'app i campi sulla pagina e il pannello «Moduli» in teo666/pdfrs-app#34.
+16. [x] **Manopola di rotazione delle firme** — sotto il riquadro quando sta in cima alla pagina, la stessa regola delle immagini (`knobPlacement`): teo666/pdfrs-app#20.
+17. [x] **e2e anche su Firefox e WebKit** — i test di `www/` del motore su Chromium e Firefox (#34), gli e2e dell'app sui tre browser, in locale e in CI (teo666/pdfrs-app#37), con due correzioni trovate così (aprire un file su Firefox, l'indice da tastiera su Safari).
 18. [x] **PR #4 di pdfrs** (`codex/prepare-npm-package`) — chiusa: superata dal pacchetto npm che c'è già. Il branch è nel tag `archive/npm-package-pr4`.
 19. [x] **Branch `worktree-undo-redo`** — era già in main con lo squash di «Firma (#2)»: cancellato.
 
@@ -30,18 +30,33 @@ I punti decisi, nell'ordine in cui si fanno. Ogni PR spunta il suo.
 
 Ogni punto ha il suo piano in [`docs/piani/`](docs/piani/README.md), dove ci sono anche le decisioni da prendere prima e il perché dell'ordine.
 
-- [ ] **Pulizia dei branch** — fatto: worktree, branch già mergiati, tag `archive/npm-package-pr4`, `archive/preview-copy-budget` e `archive/pdfjs-render` (in tutti e due i repo). Restano, nell'app, il commit dei video promozionali (`store/promo-video`) e il merge della griglia virtualizzata (`perf/virtual-grid`) (piano 0).
-- [ ] **Anteprime con hayro** — deciso di non passare a pdf.js (più veloce solo sulla pagina grande, +4,6 MB). PR di `exp/pool-ramp`; la pagina grande come ImageBitmap (`getPageImage`, `viewer-bitmap` nell'app); `feat/pdfjs-render` archiviato con un tag (piano 0).
-- [x] **CI del motore** — `cargo fmt`, `rust-toolchain.toml` e clippy, workflow con test, build wasm e controllo delle dimensioni (piano 5).
-- [ ] **e2e dell'app in CI** — Chromium su ogni PR, poi Firefox e WebKit (piano 5, insieme al punto 17).
-- [ ] **Store e visualizzatore divisi** — `stores/editor.ts` in moduli dietro la stessa facciata, `PageViewer.vue` in composable e barre (piano 5).
-- [ ] **Apri con e Salva** — `file_handlers` e `launchQueue`, ⌘S sul file aperto con File System Access, indicatore «non salvato», avviso alla chiusura; poi `share_target` (piano 1).
-- [ ] **Testo con posizione, cerca e seleziona** — Fatti motore e modello: `PreviewDocument.page_text` (glifi con Unicode e riquadro), `PdfDocument.getPageText` e `searchText` (maiuscole, accenti, parola intera, legature, parole spezzate a fine riga). Mancano la barra di ricerca e la selezione nell'app. — `PageText` nel modello, barra di ricerca con le occorrenze evidenziate, testo copiabile nel visualizzatore (piano 2).
-- [ ] **Oscuramento vero** — Fatti motore e modello: `redact_pdf` (testo glifo per glifo, immagini ridipinte, tracciati, annotazioni, testo sostitutivo, Form copiate, file riscritto senza revisioni vecchie) e `addRedaction`/`markMatches`/`applyRedactions` nel modello. Manca lo strumento nell'app. — `redact_pdf` toglie testo, immagini e tracciati sotto le aree, con verifica dopo; segni in sospeso, applicazione annullabile (piano 2).
-- [ ] **Ottimizza il file** — Fatti motore e modello: `optimize_pdf` (miniature e `/PieceInfo` tolti, filtri vecchi in Flate, oggetti identici uniti, object stream; un documento unito a sé stesso torna alla dimensione di una copia) e `PdfEditor.lightenDocument(id, { images, removeXmp })`, che rimette le limitazioni del file (anche `compressDocument`, che prima le perdeva). Manca lo strumento «Alleggerisci» nell'app (pannello, avviso per i file firmati, traduzioni). — `optimize_pdf` senza perdita (duplicati, filtri, object stream) e un solo strumento «Alleggerisci» con le immagini (piano 4).
-- [ ] **Confronta due versioni** — Fatto il modello: `compareDocuments` (pagine allineate, aggiunte e tolte) e `diffPages` (rettangoli dove una pagina cambia), in `pdfrs-editor/src/compare/`. Manca la vista nell'app. — pagine allineate e zone cambiate evidenziate (piano 4).
+- [x] **Pulizia dei branch** — worktree, branch già mergiati, tag `archive/npm-package-pr4`, `archive/preview-copy-budget` e `archive/pdfjs-render`; video promozionali (teo666/pdfrs-app#16) e griglia virtualizzata (teo666/pdfrs-app#17).
+- [x] **Anteprime con hayro** — non si passa a pdf.js; tetto e rampa delle copie nel pool (#24), la pagina grande come ImageBitmap (#25, teo666/pdfrs-app#18). Manca la release del motore e `pdfrs.ref` nell'app.
+- [x] **CI del motore** — `cargo fmt` (#26), Rust 1.98.0 e clippy (#27), workflow con test, wasm e dimensioni (#28).
+- [x] **e2e dell'app in CI** — su ogni PR, con il motore del branch gemello o della catena (teo666/pdfrs-app#19), poi sui tre browser (teo666/pdfrs-app#37).
+- [x] **Store e visualizzatore divisi** — teo666/pdfrs-app#21-#27: `stores/editor/` in moduli dietro la stessa facciata, `PageViewer.vue` da 944 a 322 righe.
+- [x] **Apri con e Salva** — stato «non salvato» nel modello (#29), ⌘S, «Salva come», «Apri con», indicatore e avviso alla chiusura nell'app (teo666/pdfrs-app#28). `share_target` non fatto.
+- [x] **Testo con posizione, cerca e seleziona** — motore e modello (#31), barra di ricerca, evidenziazioni, selezione e copia nell'app (teo666/pdfrs-app#30).
+- [x] **Oscuramento vero** — motore e modello (#32), strumento «Oscura» nell'app (teo666/pdfrs-app#31).
+- [x] **Ottimizza il file** — motore (#35) e modello (#36, con le limitazioni che ora restano nelle copie compresse), strumento «Alleggerisci» nell'app (teo666/pdfrs-app#33).
+- [x] **Confronta due versioni** — modello (#33), vista di confronto nell'app (teo666/pdfrs-app#32).
 
-Il ritaglio (14), i moduli (15), la manopola delle firme (16) e gli e2e multi-browser (17) hanno il loro piano in [`docs/piani/`](docs/piani/README.md) (3 e 5).
+Le PR senza repository sono di teo666/pdfrs. Tutte in catena, da verificare e mergiare in ordine (vedi [`docs/piani/README.md`](docs/piani/README.md)). Corretto per strada: eliminare le ultime pagine le lasciava nel file (#40).
+
+### Rimasto fuori
+
+Cose emerse facendo i punti sopra, non fatte.
+
+- [ ] **Release del motore** con tutto questo, e `pdfrs.ref` dell'app alla nuova versione.
+- [ ] **`share_target`** — ricevere un PDF da «Condividi» su Android (piano 1, PR 3).
+- [ ] **Chiudere un documento non salvato** dalla lista chiede conferma? Oggi no; e nessun controllo se il file è cambiato su disco prima di sovrascriverlo.
+- [ ] **«Aggiungi file» nel pannello Unisci** apre senza handle: quei file non si salvano sul posto.
+- [ ] **Confronto più sensibile** — l'impronta 32×32 non vede differenze piccole (un numero di pagina), e una filigrana leggera resta sotto la soglia; poi le differenze del testo con `getPageText`, la sovrapposizione, le righe virtualizzate.
+- [ ] **Moduli**: `setFieldValues` in un passo (oggi «Svuota» fa un passo per campo), font incorporati usati per disegnare i campi, caratteri fuori WinAnsi, convalida dei formati.
+- [ ] **Oscura**: proporre anche metadati, titoli dell'indice, annotazioni e valori dei campi che contengono il termine; spostare un segno invece di ridisegnarlo; pulire l'albero di struttura.
+- [ ] **Ritaglio**: anteprima dei riquadri prima di togliere i margini; soglia del bianco regolabile.
+- [ ] **Ricerca**: elenco dei risultati con il testo attorno.
+- [ ] **`www/e2e/optimize-bench.mjs`** e il salvataggio con object stream di default (piano 4, PR 5), dopo averlo misurato.
 
 ## Altre idee
 
