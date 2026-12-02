@@ -74,16 +74,15 @@ jobs:
           path: pkg-npm
           retention-days: 7
 
+  # Both browsers in one job, one after the other, rather than a matrix: a
+  # run cancelled by a newer one for the same commit (pushing a stack of
+  # branches at once starts two) would leave a matrix job that never got to
+  # start under its unexpanded name, "(www, ${{ matrix.browser }})", which no
+  # green job covers. A fixed name is covered by the run that completes.
   web:
-    name: Model and test page (www, ${{ matrix.browser }})
+    name: Model and test page (www, Chromium and Firefox)
     needs: wasm-build
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, firefox]
-    env:
-      PW_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -112,22 +111,38 @@ jobs:
       - name: Build www
         working-directory: www
         run: pnpm build
-      - name: Playwright's browser
+      - name: Playwright's browsers
         working-directory: www
-        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
-      - name: Model
+        run: pnpm exec playwright install --with-deps chromium firefox
+      - name: Chromium (model, smoke test, editor)
         working-directory: www
-        run: pnpm test:model
-      - name: Smoke test
-        working-directory: www
-        run: pnpm test:e2e
-      - name: Editor
-        working-directory: www
-        run: pnpm test:editor
-      - name: Screenshots
+        env:
+          PW_BROWSER: chromium
+        run: |
+          pnpm test:model
+          pnpm test:e2e
+          pnpm test:editor
+      - name: Screenshots (Chromium)
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: www-screenshots-${{ matrix.browser }}
+          name: www-screenshots-chromium
+          path: www/e2e/*.png
+          retention-days: 7
+      # Even when Chromium failed: what breaks in one browser only is worth knowing.
+      - name: Firefox (model, smoke test, editor)
+        if: success() || failure()
+        working-directory: www
+        env:
+          PW_BROWSER: firefox
+        run: |
+          pnpm test:model
+          pnpm test:e2e
+          pnpm test:editor
+      - name: Screenshots (Firefox)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: www-screenshots-firefox
           path: www/e2e/*.png
           retention-days: 7
