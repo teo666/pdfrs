@@ -1074,6 +1074,90 @@ async function main() {
     fourPagesBytes,
   );
 
+  // A heavy photo, as in the test above: 2000×1500 grainy pixels at JPEG
+  // quality 0.95, for the tests that need images to recompress.
+  await page.evaluate(() => {
+    window.__heavyJpeg = async () => {
+      const canvas = new OffscreenCanvas(2000, 1500);
+      const context = canvas.getContext("2d");
+      const pixels = context.createImageData(2000, 1500);
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        const grain = Math.floor(Math.random() * 48);
+        pixels.data.set([150 + grain, 90 + (grain >> 1), 60, 255], i);
+      }
+      context.putImageData(pixels, 0, 0);
+      return new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.95 })).arrayBuffer());
+    };
+  });
+
+  // --- The engine writes its result unencrypted: a lighter copy of a file
+  // with restrictions (and no password to open it) gets them back.
+  results["compressDocument keeps the restrictions of the file"] = await page.evaluate(async () => {
+    const { PdfEditor } = window.__pdfModel;
+    const editor = new PdfEditor();
+    const photo = editor.getDocument(await editor.addImage(await window.__heavyJpeg(), { pageSize: "a4", margin: 0 }));
+    await photo.encrypt("padrone", "", { print: false });
+    const restrictedId = await editor.addDocument(photo.getBytes());
+
+    const result = await editor.compressDocument(restrictedId, "balanced");
+    const copy = result.id === null ? null : editor.getDocument(result.id);
+    const checks = {
+      lighter: copy !== null && result.recompressed === 1 && result.bytesAfter < result.bytesBefore / 2,
+      size: copy?.getBytes().length === result.bytesAfter,
+      kept: (await copy?.getRestrictions())?.kept === true,
+      print: (await copy?.getOriginalPermissions())?.print === false,
+      opens: copy?.getPageCount() === 1 && !copy.isLocked(),
+    };
+    const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
+    return failed.length === 0 || failed.join(", ");
+  });
+
+  // --- lightenDocument: without loss, the same document twice over comes
+  // out much lighter and draws the same; images on request; a file with
+  // restrictions keeps them.
+  results["lightenDocument makes a lighter copy that loses nothing, and keeps restrictions"] = await page.evaluate(
+    async (four) => {
+      const { PdfEditor } = window.__pdfModel;
+      const editor = new PdfEditor();
+      const samePreview = async (a, b, page) => {
+        const [x, y] = [(await a.getPreview(page, 0.3)).png, (await b.getPreview(page, 0.3)).png];
+        return x.length === y.length && x.every((value, i) => value === y[i]);
+      };
+      const fourId = await editor.addDocument(new Uint8Array(four));
+      const doubledId = await editor.mergeDocuments([fourId, fourId]);
+      const doubled = editor.getDocument(doubledId);
+      const before = doubled.getBytes();
+      const lossless = await editor.lightenDocument(doubledId);
+      const copy = lossless.id === null ? null : editor.getDocument(lossless.id);
+
+      const restricted = editor.getDocument(await editor.addDocument(before));
+      await restricted.encrypt("padrone", "", { copy: false });
+      const restrictedId = await editor.addDocument(restricted.getBytes());
+      const keeping = await editor.lightenDocument(restrictedId);
+      const kept = keeping.id === null ? null : editor.getDocument(keeping.id);
+
+      const photo = editor.getDocument(await editor.addImage(await window.__heavyJpeg(), { pageSize: "a4", margin: 0 }));
+      const withImages = await editor.lightenDocument(await editor.addDocument(photo.getBytes()), { images: "small" });
+
+      const checks = {
+        lighter: copy !== null && lossless.bytesAfter < lossless.bytesBefore * 0.6,
+        size: copy?.getBytes().length === lossless.bytesAfter,
+        pages: copy?.getPageCount() === 8,
+        report: lossless.deduplicated > 0 && lossless.images === null && !lossless.signed && !lossless.restrictionsKept,
+        source: doubled.getBytes() === before && !doubled.hasPendingChanges(),
+        preview: copy !== null && (await samePreview(doubled, copy, 1)) && (await samePreview(doubled, copy, 8)),
+        keptLighter: kept !== null && keeping.bytesAfter < keeping.bytesBefore,
+        kept: keeping.restrictionsKept && (await kept?.getRestrictions())?.kept === true,
+        keptPermissions: (await kept?.getOriginalPermissions())?.copy === false,
+        images: withImages.id !== null && withImages.images?.recompressed === 1,
+        imagesLighter: withImages.bytesAfter < withImages.bytesBefore / 2,
+      };
+      const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
+      return failed.length === 0 || `${failed.join(", ")} ${JSON.stringify({ lossless, keeping, withImages })}`;
+    },
+    fourPagesBytes,
+  );
+
   // --- Photo pages remember their JPEG: put on another page later (one
   // undo step, pending edits following the new page), kept through a
   // commit, an insertion and a merge.

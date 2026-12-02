@@ -3,7 +3,9 @@ import {
   decrypt_pdf,
   encrypt_pdf,
   merge_pdfs,
+  optimize_pdf,
   read_permissions,
+  restore_encryption,
   split_pdf,
   write_outline,
 } from "../worker/pdfrs-worker-client";
@@ -13,6 +15,8 @@ import type {
   CompressResult,
   DocumentId,
   ImagePageOptions,
+  LightenOptions,
+  LightenResult,
   OutlineEntry,
   PageId,
   ProtectOptions,
@@ -246,20 +250,81 @@ export class PdfEditor {
    * A lighter copy of a document - as it appears, pending edits included -
    * with its images recompressed for `level`, registered as a new document.
    * When no image comes out lighter, nothing is registered (`id: null`).
+   * The images alone: `lightenDocument` does the rest too.
    */
   async compressDocument(id: DocumentId, level: CompressionLevel = "balanced"): Promise<CompressResult> {
+    const result = await this.lighten(id, { images: level, lossless: false, removeXmp: false });
+    return {
+      id: result.id,
+      bytesBefore: result.bytesBefore,
+      bytesAfter: result.bytesAfter,
+      considered: result.images?.considered ?? 0,
+      recompressed: result.id === null ? 0 : (result.images?.recompressed ?? 0),
+    };
+  }
+
+  /**
+   * A lighter copy of a document - as it appears, pending edits included -
+   * registered as a new document: first its images recompressed when
+   * `options.images` names a level, then always the lossless pass of
+   * `optimize_pdf` (thumbnails and private data dropped, identical fonts,
+   * images and contents stored once, everything deflated, object streams).
+   * When the copy wouldn't be lighter, nothing is registered (`id: null`).
+   * A file with restrictions keeps them in the copy. The source stays as it is.
+   */
+  async lightenDocument(id: DocumentId, options: LightenOptions = {}): Promise<LightenResult> {
+    return this.lighten(id, { images: options.images ?? null, lossless: true, removeXmp: options.removeXmp ?? false });
+  }
+
+  private async lighten(
+    id: DocumentId,
+    steps: { images: CompressionLevel | null; lossless: boolean; removeXmp: boolean },
+  ): Promise<LightenResult> {
     const source = this.getDocument(id);
     if (source.isLocked()) throw new Error("il documento è protetto da password: va prima sbloccato");
     const bytes = await source.exportBytes();
-    const result = await compress_images(bytes, { level });
-    const lighter = result.recompressed > 0 && result.bytes.length < bytes.length;
-    return {
-      id: lighter ? await this.addDocument(result.bytes) : null,
+    let current = bytes;
+    const result: LightenResult = {
+      id: null,
       bytesBefore: bytes.length,
-      bytesAfter: lighter ? result.bytes.length : bytes.length,
-      considered: result.considered,
-      recompressed: lighter ? result.recompressed : 0,
+      bytesAfter: bytes.length,
+      images: null,
+      removed: 0,
+      deduplicated: 0,
+      recompressed: 0,
+      fullFonts: 0,
+      fullFontBytes: 0,
+      signed: false,
+      restrictionsKept: false,
     };
+
+    if (steps.images) {
+      const images = await compress_images(current, { level: steps.images });
+      result.images = {
+        considered: images.considered,
+        recompressed: images.recompressed,
+        bytesBefore: images.bytesBefore,
+        bytesAfter: images.bytesAfter,
+      };
+      if (images.recompressed > 0) current = images.bytes;
+    }
+    if (steps.lossless) {
+      const { bytes: optimized, removed, deduplicated, recompressed, fullFonts, fullFontBytes, signed } =
+        await optimize_pdf(current, { removeXmp: steps.removeXmp });
+      current = optimized;
+      Object.assign(result, { removed, deduplicated, recompressed, fullFonts, fullFontBytes, signed });
+    }
+    if (current === bytes) return result;
+
+    // The engine writes its result unencrypted: a file that keeps its
+    // restrictions gets them back, encrypted as what it exports is.
+    const kept = (await source.getRestrictions())?.kept === true;
+    if (kept) current = await restore_encryption(bytes, current);
+    if (current.length >= bytes.length) return result;
+    result.id = await this.addDocument(current);
+    result.bytesAfter = current.length;
+    result.restrictionsKept = kept;
+    return result;
   }
 
   /**
