@@ -2,6 +2,12 @@
 
 `pdfrs.js` on npm. Versions follow `Cargo.toml`.
 
+## Unreleased
+
+### New functions
+
+- `PreviewDocument.render_page_pixels(page, scale)` (`full` build): a page as raw RGBA pixels (`PagePixels`: `width`, `height`, `data`), for a page shown big without encoding and decoding a PNG.
+
 ## 0.3.0
 
 ### New functions

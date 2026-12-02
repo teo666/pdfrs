@@ -372,6 +372,7 @@ Un PDF letto una volta e tenuto in memoria, per disegnarne molte pagine. `render
 
 - `page_count`: il numero di pagine.
 - `render_page(page, scale)`: la pagina (1-indicizzata) in PNG, sincrona, con lo stesso `scale` di `render_page_preview`. Lancia un errore per una pagina che non c'è, e l'oggetto resta usabile.
+- `render_page_pixels(page, scale)`: la stessa pagina in pixel grezzi, senza PNG: un `PagePixels` con `width`, `height` e `data` (RGBA, 4 byte per pixel dall'alto a sinistra, tutti opachi). Per una pagina mostrata grande, dove codificare un PNG e farlo decodificare al browser costa quasi quanto disegnarla (su una scansione, tre quarti del tempo). In un browser: `new ImageData(new Uint8ClampedArray(p.data.buffer), p.width, p.height)`, poi `p.free()`.
 - `free()`: libera la memoria wasm. Va chiamata quando il documento non serve più: il garbage collector non la libera da solo. Dove il browser supporta `using`, si può dichiarare con `using`.
 
 Il costruttore lancia un errore se il file non è un PDF leggibile. Come `render_page_preview`, si aspetta byte già decifrati.
@@ -389,6 +390,8 @@ try {
 ```
 
 Il pool di anteprime di `pdfrs-editor` lo usa così: ogni worker tiene un `PreviewDocument` per i documenti che sta disegnando (vedi `pdfrs.worker.ts`). Su un libro da 44 MB una miniatura passa da circa 38 a circa 31 ms per worker; sui file piccoli la differenza non si vede.
+
+Nel modello, `PdfDocument.getPageImage(id, scale)` usa `render_page_pixels` nel pool e restituisce la pagina come `ImageBitmap` pronta da disegnare (`PageImage`: `bitmap`, `width`, `height` e le informazioni della pagina). Tiene le ultime sei pagine o scale chieste; la bitmap appartiene a quella cache, che la chiude quando la lascia andare o quando cambia la baseline: va disegnata subito (`drawImage`) e non va chiusa da chi la riceve. La richiesta passa davanti alle miniature già in coda.
 
 ## `image_to_pdf(file: Uint8Array, options): Promise<Uint8Array>`
 

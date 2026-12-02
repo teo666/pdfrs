@@ -281,6 +281,56 @@ async function main() {
     [tenPagesBytes, fourPagesBytes, twoPagesBytes, photoJpgBytes],
   );
 
+  // --- getPageImage: a page as an ImageBitmap, from raw pixels (no PNG).
+  // Same size as the PNG at that scale and the same colours; the same
+  // bitmap the second time; the oldest closed once more than six are kept;
+  // and a new baseline draws the page again, closing what was drawn before.
+  results["getPageImage gives a cached ImageBitmap, closed when it goes stale or old"] = await page.evaluate(
+    async (bytes) => {
+      const { PdfDocument } = window.__pdfModel;
+      const doc = await PdfDocument.open(new Uint8Array(bytes));
+      const image = await doc.getPageImage(2, 0.5);
+      const fromPng = await createImageBitmap(new Blob([(await doc.getPreview(2, 0.5)).png], { type: "image/png" }));
+      const pixels = (bitmap) => {
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      };
+      const a = pixels(image.bitmap);
+      const b = pixels(fromPng);
+      let differ = 0;
+      for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 2) differ += 1;
+      const sameAsPng =
+        image.bitmap instanceof ImageBitmap &&
+        image.width === fromPng.width &&
+        image.height === fromPng.height &&
+        image.id === 2 &&
+        differ === 0;
+
+      const cached = (await doc.getPageImage(2, 0.5)).bitmap === image.bitmap;
+
+      for (const scale of [0.2, 0.25, 0.3, 0.35, 0.4, 0.45]) await doc.getPageImage(1, scale);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const oldestClosed = image.bitmap.width === 0;
+
+      const kept = await doc.getPageImage(1, 0.45);
+      await doc.addWatermark({ text: "COPIA" }, [3]);
+      const redrawn = await doc.getPageImage(1, 0.45);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const staleClosed = kept.bitmap.width === 0 && redrawn.bitmap !== kept.bitmap && redrawn.width > 0;
+
+      let missing = false;
+      try {
+        await doc.getPageImage(99, 0.5);
+      } catch {
+        missing = true;
+      }
+      return sameAsPng && cached && oldestClosed && staleClosed && missing;
+    },
+    fourPagesBytes,
+  );
+
   // --- Preview cache: same (page, scale) on an unchanged baseline returns
   // the identical PNG reference the second time - proof no re-render
   // happened, not just that the bytes look the same. ---

@@ -59,7 +59,9 @@ interface RenderJob {
   bytes: Uint8Array;
   page: number;
   scale: number;
-  resolve: (png: Uint8Array) => void;
+  /** A PNG (thumbnails, cached compactly) or an ImageBitmap (a page shown big, see renderPageBitmapOnPool). */
+  kind: "png" | "bitmap";
+  resolve: (result: Uint8Array | ImageBitmap) => void;
   reject: (err: Error) => void;
 }
 
@@ -233,7 +235,7 @@ function dispatch(worker: Worker, job: RenderJob, key: number): void {
     const counted = ramp.get(key);
     if (counted) counted.doneSinceCopy += 1;
     if (response.ok) {
-      job.resolve(response.result as Uint8Array);
+      job.resolve(response.result as Uint8Array | ImageBitmap);
     } else {
       // Whatever went wrong, don't count on the worker still holding it.
       held.set(worker, (held.get(worker) ?? []).filter((k) => k !== key));
@@ -256,7 +258,7 @@ function dispatch(worker: Worker, job: RenderJob, key: number): void {
   // by this one-off `handleMessage` closure, not by matching ids).
   const request: WorkerRequest = {
     id: 0,
-    method: "render_held_page",
+    method: job.kind === "bitmap" ? "render_held_page_bitmap" : "render_held_page",
     args: [key, job.page, job.scale],
     hold: sendBytes ? { key, bytes: job.bytes } : undefined,
     release,
@@ -316,8 +318,9 @@ export async function renderPagesInParallel(
             bytes,
             page,
             scale,
+            kind: "png",
             resolve: (png) => {
-              onPage(page, png);
+              onPage(page, png as Uint8Array);
               resolve();
             },
             reject,
@@ -340,4 +343,22 @@ export async function renderPageOnPool(bytes: Uint8Array, page: number, scale: n
   let result: Uint8Array | undefined;
   await renderPagesInParallel(bytes, [page], scale, (_, png) => (result = png));
   return result as Uint8Array;
+}
+
+/**
+ * Renders a single page on the pool as an ImageBitmap, ready to draw: the
+ * worker hands over raw pixels, with no PNG to encode there and decode again
+ * here (on a scan, three quarters of the drawing time), and the bitmap comes
+ * back transferred. For a page shown big (`PdfDocument.getPageImage`): it
+ * goes ahead of the thumbnails already queued, since someone is looking at
+ * it.
+ */
+export function renderPageBitmapOnPool(bytes: Uint8Array, page: number, scale: number): Promise<ImageBitmap> {
+  // At least one worker, as for a single PNG (renderPageOnPool).
+  ensurePoolSize(1);
+  const done = new Promise<ImageBitmap>((resolve, reject) => {
+    queue.unshift({ bytes, page, scale, kind: "bitmap", resolve: (bitmap) => resolve(bitmap as ImageBitmap), reject });
+  });
+  pump();
+  return done;
 }
