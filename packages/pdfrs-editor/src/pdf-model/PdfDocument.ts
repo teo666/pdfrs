@@ -13,6 +13,8 @@ import {
   page_count,
   page_labels_pdf,
   page_sizes,
+  crop_pages,
+  page_boxes,
   read_metadata,
   read_outline,
   read_permissions,
@@ -25,7 +27,12 @@ import {
   write_metadata,
   write_outline,
 } from "../worker/pdfrs-worker-client";
-import { renderPageBitmapOnPool, renderPageOnPool, renderPagesInParallel } from "../worker/preview-worker-pool";
+import {
+  contentBoundsOnPool,
+  renderPageBitmapOnPool,
+  renderPageOnPool,
+  renderPagesInParallel,
+} from "../worker/preview-worker-pool";
 import {
   indentEntry,
   mergeIncoming,
@@ -38,6 +45,9 @@ import {
 } from "./outline-edit";
 import type { TextContent } from "../text/layout";
 import type {
+  CropRect,
+  CropToContentOptions,
+  PageBoxes,
   AnnotationId,
   AssetId,
   ExtractedImage,
@@ -1308,6 +1318,152 @@ export class PdfDocument {
       targets.length === 1 ? `Filigrana sulla pagina ${targets[0]}` : `Filigrana su ${targets.length} pagine`,
       { type: "watermark", params: { count: targets.length, page: targets[0] as PageId } },
     );
+  }
+
+  /**
+   * Every page's MediaBox (in points, as shown) and the part of it shown,
+   * by page id: what tells a cropped page (`crop` not null) from one shown
+   * whole.
+   */
+  async getPageBoxes(): Promise<Map<PageId, PageBoxes>> {
+    const boxes = await page_boxes(this.bytes);
+    return new Map(boxes.map((box, index) => [index + 1, box]));
+  }
+
+  /**
+   * Crops `pages` to `rect` - fractions of each page as it shows now (its
+   * visible part, turned by its own `/Rotate` but not by a pending rotation),
+   * from the top-left corner - right away, as one undo step, like a
+   * watermark: the previews of those pages are drawn again and the pending
+   * annotations on them keep their place on the paper. A crop only narrows
+   * what shows; `resetCrop` shows the whole page again.
+   */
+  async cropPages(pages: PageId[], rect: CropRect): Promise<void> {
+    const targets = this.distinctPages(pages);
+    if (targets.length === 0) return;
+    await this.applyCrops(
+      targets.map((page) => ({ page, rect })),
+      targets.length === 1 ? `Ritaglia la pagina ${targets[0]}` : `Ritaglia ${targets.length} pagine`,
+      "crop",
+    );
+  }
+
+  /**
+   * Crops `pages` (every page when absent) to their content: the smallest
+   * box around what isn't white, found on the page as drawn (so it works on
+   * scans), with `padding` points around it. `uniform`: one box for all of
+   * them, the union, so the pages stay one size (a book). Blank pages are
+   * left alone. One undo step; resolves with how many pages were cropped.
+   */
+  async cropToContent(pages?: PageId[], options: CropToContentOptions = {}): Promise<number> {
+    const targets = pages ? this.distinctPages(pages) : [...this.order];
+    const padding = Math.max(0, options.padding ?? 0);
+    const sizes = await page_sizes(this.bytes);
+    const found = await Promise.all(targets.map((page) => contentBoundsOnPool(this.bytes, page)));
+    const padded = new Map<PageId, CropRect>();
+    targets.forEach((page, index) => {
+      const bounds = found[index];
+      const size = sizes[page - 1];
+      if (!bounds || !size) return;
+      const dx = padding / size.width;
+      const dy = padding / size.height;
+      const x = Math.max(0, bounds.x - dx);
+      const y = Math.max(0, bounds.y - dy);
+      padded.set(page, {
+        x,
+        y,
+        width: Math.min(1, bounds.x + bounds.width + dx) - x,
+        height: Math.min(1, bounds.y + bounds.height + dy) - y,
+      });
+    });
+    if (padded.size === 0) return 0;
+    let crops = [...padded].map(([page, rect]) => ({ page, rect }));
+    if (options.uniform) {
+      const rects = [...padded.values()];
+      const left = Math.min(...rects.map((r) => r.x));
+      const top = Math.min(...rects.map((r) => r.y));
+      const right = Math.max(...rects.map((r) => r.x + r.width));
+      const bottom = Math.max(...rects.map((r) => r.y + r.height));
+      const union = { x: left, y: top, width: right - left, height: bottom - top };
+      crops = crops.map(({ page }) => ({ page, rect: union }));
+    }
+    // Nothing to take away: a page whose content already fills it.
+    crops = crops.filter(({ rect }) => rect.x > 1e-4 || rect.y > 1e-4 || rect.width < 1 - 1e-4 || rect.height < 1 - 1e-4);
+    if (crops.length === 0) return 0;
+    await this.applyCrops(
+      crops,
+      crops.length === 1 ? `Togli i margini (pagina ${crops[0]!.page})` : `Togli i margini (${crops.length} pagine)`,
+      "cropToContent",
+    );
+    return crops.length;
+  }
+
+  /** Shows the whole page again on `pages` (every page when absent) that were cropped. One undo step, or none if none was. */
+  async resetCrop(pages?: PageId[]): Promise<void> {
+    const targets = pages ? this.distinctPages(pages) : [...this.order];
+    const boxes = await this.getPageBoxes();
+    const cropped = targets.filter((page) => boxes.get(page)?.crop);
+    if (cropped.length === 0) return;
+    await this.applyCrops(
+      cropped.map((page) => ({ page, rect: null })),
+      cropped.length === 1 ? `Pagina ${cropped[0]} intera` : `${cropped.length} pagine intere`,
+      "resetCrop",
+      boxes,
+    );
+  }
+
+  /**
+   * Writes the crops, moves the pending annotations of those pages into the
+   * new frame (fractions of the part shown), and records one step. `boxes`:
+   * the pages' boxes before, needed for a reset (read here if absent).
+   */
+  private async applyCrops(
+    crops: { page: PageId; rect: CropRect | null }[],
+    label: string,
+    type: string,
+    boxes?: Map<PageId, PageBoxes>,
+  ): Promise<void> {
+    const before = this.snapshot();
+    const resets = crops.some(({ rect }) => rect === null);
+    const previous = resets ? (boxes ?? (await this.getPageBoxes())) : undefined;
+    this.bytes = await crop_pages(this.bytes, crops);
+
+    // Old frame → new frame, per page: a crop maps the rect onto [0, 1]; a
+    // reset maps [0, 1] back onto where the old crop sat in the whole page.
+    const frames = new Map<PageId, { x: number; y: number; width: number; height: number }>();
+    for (const { page, rect } of crops) {
+      if (rect) {
+        frames.set(page, { x: -rect.x / rect.width, y: -rect.y / rect.height, width: 1 / rect.width, height: 1 / rect.height });
+      } else {
+        const old = previous?.get(page)?.crop;
+        if (old) frames.set(page, old);
+      }
+    }
+    for (const [id, annotation] of this.annotationsById) {
+      const frame = frames.get(annotation.page);
+      if (!frame) continue;
+      this.annotationsById.set(id, {
+        ...annotation,
+        x: frame.x + annotation.x * frame.width,
+        y: frame.y + annotation.y * frame.height,
+        width: annotation.width * frame.width,
+        height: annotation.height === null ? null : annotation.height * frame.height,
+      });
+    }
+
+    for (const { page } of crops) {
+      // Made from a photo no more: making it again would lose the crop.
+      this.photos.delete(page);
+      for (const cached of [...this.previewCache.keys()]) {
+        if (cached.startsWith(`${page}:`)) this.previewCache.delete(cached);
+      }
+    }
+    // Image positions are fractions of the part shown: read them again.
+    this.baselineImages = null;
+    this.recordSnapshot(before, label, {
+      type,
+      params: { count: crops.length, page: crops[0]!.page as PageId },
+    });
   }
 
   /**

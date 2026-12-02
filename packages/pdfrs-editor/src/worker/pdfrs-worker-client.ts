@@ -11,6 +11,8 @@ import type {
   ImageWatermarkOptions,
   OutlineEntry,
   PageDimensions,
+  CropRect,
+  PageBoxes,
   PageLabelsOptions,
   PdfImages,
   PdfPermissions,
@@ -147,6 +149,16 @@ export function watermark_image_pdf(
 /** A PDF of one empty page, `width` by `height` points. */
 export function blank_page_pdf(width: number, height: number): Promise<Uint8Array> {
   return call("blank_page_pdf", [width, height]);
+}
+
+/** Crops pages: `rect` as fractions of the page as shown now, `null` to show all of it again (see `crop_pages` in the engine). */
+export function crop_pages(file: Uint8Array, crops: { page: number; rect: CropRect | null }[]): Promise<Uint8Array> {
+  return call("crop_pages", [file, crops]);
+}
+
+/** Every page's MediaBox and the part of it shown, in page order. */
+export function page_boxes(file: Uint8Array): Promise<PageBoxes[]> {
+  return call("page_boxes", [file]);
 }
 
 /** Every page's size as it's shown, in points, in page order. */

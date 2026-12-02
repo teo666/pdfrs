@@ -153,6 +153,32 @@ pub async fn page_sizes(file: Uint8Array) -> std::result::Result<JsValue, JsValu
     serde_wasm_bindgen::to_value(&sizes).map_err(|err| PdfrsError::Options(err.to_string()).into())
 }
 
+/// Crops pages: sets the part of each that readers and previews show (the
+/// `/CropBox`). `crops` is an array of `{ page, rect }`, `rect` being
+/// `{ x, y, width, height }` as fractions of the page *as shown now* (the
+/// visible part, `/Rotate` applied, from its top-left corner), or `null` to
+/// show the whole page again. A crop only narrows: to widen, reset it.
+/// Every box is checked first: one outside its page, or under 3 points a
+/// side, changes nothing.
+#[wasm_bindgen]
+pub async fn crop_pages(file: Uint8Array, crops: JsValue) -> std::result::Result<Uint8Array, JsValue> {
+    let crops: Vec<operations::crop::PageCrop> = parse_options(crops)?;
+    let mut doc = load(&file.to_vec())?;
+    operations::crop::crop(&mut doc, &crops)?;
+    Ok(save(&mut doc)?)
+}
+
+/// Every page's MediaBox and crop: an array of `{ mediaWidth, mediaHeight,
+/// crop }`, the MediaBox in points as shown, and the part shown as fractions
+/// of it (`{ x, y, width, height }`, from the top left), or `null`/absent
+/// when the whole page shows.
+#[wasm_bindgen]
+pub async fn page_boxes(file: Uint8Array) -> std::result::Result<JsValue, JsValue> {
+    let doc = load(&file.to_vec())?;
+    let boxes = operations::crop::page_boxes(&doc)?;
+    serde_wasm_bindgen::to_value(&boxes).map_err(|err| PdfrsError::Options(err.to_string()).into())
+}
+
 /// Options for `encrypt_pdf`.
 #[derive(serde::Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -524,6 +550,33 @@ impl PreviewDocument {
     /// left, for a page shown at once: no PNG to encode and decode again
     /// (`new ImageData(new Uint8ClampedArray(p.data.buffer), p.width, p.height)`
     /// in a browser). Every pixel is opaque.
+    /// Where `page`'s content is: `{ x, y, width, height }` as fractions of
+    /// the page as shown (what `crop_pages` takes), or `null` for a blank
+    /// page. Read off the page drawn at about `long_side` pixels (default
+    /// 800), counting a pixel as content when a channel is under `threshold`
+    /// (default 245) and a row or column only with at least `min_share` of
+    /// its pixels so (default 0.002): a scan's dust doesn't count.
+    pub fn content_bounds(
+        &self,
+        page: u32,
+        long_side: Option<f32>,
+        threshold: Option<u8>,
+        min_share: Option<f32>,
+    ) -> std::result::Result<JsValue, JsValue> {
+        let found = self.0.content_bounds(
+            page,
+            long_side.unwrap_or(800.0),
+            threshold.unwrap_or(245),
+            min_share.unwrap_or(0.002),
+        )?;
+        match found {
+            Some(rect) => {
+                serde_wasm_bindgen::to_value(&rect).map_err(|err| PdfrsError::Options(err.to_string()).into())
+            }
+            None => Ok(JsValue::NULL),
+        }
+    }
+
     pub fn render_page_pixels(&self, page: u32, scale: f32) -> std::result::Result<PagePixels, JsValue> {
         let (width, height, data) = self.0.render_pixels(page, scale)?;
         Ok(PagePixels { width, height, data })

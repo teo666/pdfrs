@@ -7,7 +7,7 @@ Prima di chiamarle va inizializzato il modulo wasm una sola volta:
 ```ts
 import init, {
   merge_pdfs, split_pdf, rotate_pages, compose_pdf, encrypt_pdf, decrypt_pdf, read_permissions, restore_encryption,
-  watermark_pdf, watermark_image_pdf, page_labels_pdf, blank_page_pdf, page_sizes,
+  watermark_pdf, watermark_image_pdf, page_labels_pdf, blank_page_pdf, page_sizes, crop_pages, page_boxes,
   is_password_protected, page_count, read_metadata, write_metadata,
   read_outline, write_outline, list_images, move_images, remove_images, annotate_pdf,
   nup_pdf, booklet_pdf, render_page_preview, PreviewDocument, image_to_pdf, extract_image,
@@ -118,6 +118,14 @@ Un PDF di una sola pagina vuota, `width` × `height` punti, ciascuno da 1 a 1440
 ## `page_sizes(file: Uint8Array): Promise<{ width, height }[]>`
 
 La misura di ogni pagina come si vede, in punti e in ordine. È la parte mostrata, cioè la CropBox dentro la MediaBox, con i lati scambiati se `/Rotate` la gira di un quarto.
+
+## `crop_pages(file: Uint8Array, crops: { page, rect }[]): Promise<Uint8Array>`
+
+Ritaglia le pagine: scrive la `/CropBox`, la parte che lettori e anteprime mostrano. `rect` è `{ x, y, width, height }` in frazioni della pagina **come si vede adesso** (la parte mostrata, con `/Rotate` applicato, dall'angolo in alto a sinistra): lo stesso riferimento di `annotate_pdf` e `move_images`, quindi un riquadro disegnato sulla pagina del visualizzatore va bene così. Il ritaglio solo stringe; `rect: null` mostra di nuovo tutta la pagina (scrive la MediaBox sulla pagina, perché una CropBox ereditata da `/Pages` non torni). Ogni riquadro si controlla prima di cambiare qualcosa: uno fuori dalla pagina, o sotto i 3 punti per lato, non cambia niente. Timbri, filigrane, numeri di pagina, N per foglio, libretto, `page_sizes` e anteprime lavorano già sulla parte mostrata e seguono il ritaglio.
+
+## `page_boxes(file: Uint8Array): Promise<{ mediaWidth, mediaHeight, crop }[]>`
+
+Per ogni pagina, la MediaBox in punti come si vede (lati scambiati da un quarto di `/Rotate`) e la parte mostrata, `crop`, in frazioni della MediaBox come si vede; `null` o assente quando si vede tutta. Dice quali pagine sono ritagliate.
 
 ## `encrypt_pdf(file: Uint8Array, ownerPassword: string, userPassword: string, options?): Promise<Uint8Array>`
 
@@ -372,6 +380,7 @@ Un PDF letto una volta e tenuto in memoria, per disegnarne molte pagine. `render
 
 - `page_count`: il numero di pagine.
 - `render_page(page, scale)`: la pagina (1-indicizzata) in PNG, sincrona, con lo stesso `scale` di `render_page_preview`. Lancia un errore per una pagina che non c'è, e l'oggetto resta usabile.
+- `content_bounds(page, longSide?, threshold?, minShare?)`: dove sta il contenuto della pagina, in frazioni della pagina come si vede (quello che prende `crop_pages`), o `null` per una pagina bianca. Si legge dalla pagina disegnata a circa `longSide` pixel (800), quindi vede quello che vede un lettore e funziona sulle scansioni: un pixel conta se un canale è sotto `threshold` (245), una riga o una colonna solo se almeno `minShare` dei suoi pixel contano (0,002), così la polvere di una scansione non conta. Nel modello: `PdfDocument.cropToContent`.
 - `render_page_pixels(page, scale)`: la stessa pagina in pixel grezzi, senza PNG: un `PagePixels` con `width`, `height` e `data` (RGBA, 4 byte per pixel dall'alto a sinistra, tutti opachi). Per una pagina mostrata grande, dove codificare un PNG e farlo decodificare al browser costa quasi quanto disegnarla (su una scansione, tre quarti del tempo). In un browser: `new ImageData(new Uint8ClampedArray(p.data.buffer), p.width, p.height)`, poi `p.free()`.
 - `free()`: libera la memoria wasm. Va chiamata quando il documento non serve più: il garbage collector non la libera da solo. Dove il browser supporta `using`, si può dichiarare con `using`.
 

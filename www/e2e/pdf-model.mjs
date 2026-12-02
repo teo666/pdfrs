@@ -1928,6 +1928,58 @@ async function main() {
     };
   });
 
+  // --- cropPages / resetCrop / cropToContent: right away, one undo step
+  // each; the page shows smaller, a pending annotation keeps its place on
+  // the paper, and the whole page comes back with resetCrop.
+  results["cropPages, resetCrop and cropToContent: sizes, annotations, undo"] = await page.evaluate(async (bytes) => {
+    const { PdfDocument } = window.__pdfModel;
+    const close = (a, b) => Math.abs(a - b) < 0.01;
+    const doc = await PdfDocument.open(new Uint8Array(bytes));
+    const sizeOf = async (page) => (await doc.getPageBoxes()).get(page);
+    const whole = await sizeOf(2);
+    const asset = doc.addAsset(window.__redSquare());
+    const id = doc.addAnnotation({ page: 2, asset, x: 0.2, y: 0.3, width: 0.1 });
+
+    await doc.cropPages([2], { x: 0.1, y: 0.2, width: 0.5, height: 0.5 });
+    const cropped = (await sizeOf(2)).crop;
+    const moved = doc.annotations().find((a) => a.id === id);
+    const croppedOk =
+      close(cropped.x, 0.1) &&
+      close(cropped.y, 0.2) &&
+      close(cropped.width, 0.5) &&
+      close(moved.x, 0.2) && // (0.2 - 0.1) / 0.5
+      close(moved.y, 0.2) && // (0.3 - 0.2) / 0.5
+      close(moved.width, 0.2) &&
+      doc.history().at(-1).label === "Ritaglia la pagina 2" &&
+      !(await sizeOf(1)).crop;
+
+    await doc.resetCrop([2]);
+    const back = doc.annotations().find((a) => a.id === id);
+    const resetOk = !(await sizeOf(2)).crop && close(back.x, 0.2) && close(back.y, 0.3) && close(back.width, 0.1);
+
+    doc.undo(); // the reset
+    doc.undo(); // the crop
+    const undoneOk = !(await sizeOf(2)).crop && close(doc.annotations().find((a) => a.id === id).x, 0.2);
+
+    const count = await doc.cropToContent(undefined, { padding: 10, uniform: true });
+    const boxes = [...(await doc.getPageBoxes()).values()];
+    const first = boxes[0].crop;
+    const uniformOk =
+      count === 4 &&
+      first !== undefined &&
+      first !== null &&
+      first.width < 0.95 &&
+      boxes.every((b) => b.crop && close(b.crop.width, first.width) && close(b.crop.height, first.height));
+
+    let rejected = false;
+    try {
+      await doc.cropPages([1], { x: 0.8, y: 0, width: 0.5, height: 0.5 });
+    } catch {
+      rejected = true;
+    }
+    return croppedOk && resetOk && undoneOk && uniformOk && rejected && whole.mediaWidth > 0;
+  }, fourPagesBytes);
+
   results["annotations are pending, undoable edits with readable history labels"] = await page.evaluate(
     async (bytes) => {
       const { PdfDocument } = window.__pdfModel;
