@@ -1,6 +1,7 @@
 pub mod booklet;
 pub mod compose;
 pub mod content_scan;
+pub mod crop;
 pub mod crypto;
 #[cfg(feature = "image-import")]
 pub mod image;

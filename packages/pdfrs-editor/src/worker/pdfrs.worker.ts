@@ -6,6 +6,7 @@ import init, {
   blank_page_pdf,
   booklet_pdf,
   compose_pdf,
+  crop_pages,
   decrypt_pdf,
   encrypt_pdf,
   is_password_protected,
@@ -13,6 +14,7 @@ import init, {
   merge_pdfs,
   move_images,
   nup_pdf,
+  page_boxes,
   page_count,
   page_labels_pdf,
   page_sizes,
@@ -42,6 +44,7 @@ const coreMethods = {
   blank_page_pdf,
   booklet_pdf,
   compose_pdf,
+  crop_pages,
   decrypt_pdf,
   encrypt_pdf,
   is_password_protected,
@@ -49,6 +52,7 @@ const coreMethods = {
   merge_pdfs,
   move_images,
   nup_pdf,
+  page_boxes,
   page_count,
   page_labels_pdf,
   page_sizes,
@@ -149,6 +153,10 @@ async function callMethod(method: string, args: unknown[]): Promise<unknown> {
   if (method === "render_held_page") {
     const [key, page, scale] = args as [number, number, number];
     return withHeldDocument(key, (document) => document.render_page(page, scale));
+  }
+  if (method === "content_bounds_held") {
+    const [key, page] = args as [number, number];
+    return withHeldDocument(key, (document) => document.content_bounds(page, undefined, undefined, undefined));
   }
   if (method === "render_held_page_bitmap") {
     const [key, page, scale] = args as [number, number, number];

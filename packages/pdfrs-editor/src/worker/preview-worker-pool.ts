@@ -37,6 +37,7 @@
 // file (3 copies); small files unchanged.
 import { createPdfrsWorker } from "./create-pdfrs-worker";
 import type { WorkerRequest, WorkerResponse } from "./worker-protocol";
+import type { CropRect } from "../pdf-model/types";
 
 declare global {
   interface Window {
@@ -59,9 +60,12 @@ interface RenderJob {
   bytes: Uint8Array;
   page: number;
   scale: number;
-  /** A PNG (thumbnails, cached compactly) or an ImageBitmap (a page shown big, see renderPageBitmapOnPool). */
-  kind: "png" | "bitmap";
-  resolve: (result: Uint8Array | ImageBitmap) => void;
+  /**
+   * A PNG (thumbnails, cached compactly), an ImageBitmap (a page shown big,
+   * see renderPageBitmapOnPool) or where the content is (contentBoundsOnPool).
+   */
+  kind: "png" | "bitmap" | "bounds";
+  resolve: (result: unknown) => void;
   reject: (err: Error) => void;
 }
 
@@ -90,6 +94,13 @@ const RAMP_BACKLOG = 2;
 const HELD_PER_WORKER = 2;
 /** With nothing to render for this long, the workers let go of every document. */
 const RELEASE_AFTER_MS = 20_000;
+
+/** The worker's method for each kind of job. */
+const METHOD_OF: Record<RenderJob["kind"], string> = {
+  png: "render_held_page",
+  bitmap: "render_held_page_bitmap",
+  bounds: "content_bounds_held",
+};
 
 const workers: Worker[] = [];
 const idleWorkers: Worker[] = [];
@@ -235,7 +246,7 @@ function dispatch(worker: Worker, job: RenderJob, key: number): void {
     const counted = ramp.get(key);
     if (counted) counted.doneSinceCopy += 1;
     if (response.ok) {
-      job.resolve(response.result as Uint8Array | ImageBitmap);
+      job.resolve(response.result);
     } else {
       // Whatever went wrong, don't count on the worker still holding it.
       held.set(worker, (held.get(worker) ?? []).filter((k) => k !== key));
@@ -258,7 +269,7 @@ function dispatch(worker: Worker, job: RenderJob, key: number): void {
   // by this one-off `handleMessage` closure, not by matching ids).
   const request: WorkerRequest = {
     id: 0,
-    method: job.kind === "bitmap" ? "render_held_page_bitmap" : "render_held_page",
+    method: METHOD_OF[job.kind],
     args: [key, job.page, job.scale],
     hold: sendBytes ? { key, bytes: job.bytes } : undefined,
     release,
@@ -358,6 +369,20 @@ export function renderPageBitmapOnPool(bytes: Uint8Array, page: number, scale: n
   ensurePoolSize(1);
   const done = new Promise<ImageBitmap>((resolve, reject) => {
     queue.unshift({ bytes, page, scale, kind: "bitmap", resolve: (bitmap) => resolve(bitmap as ImageBitmap), reject });
+  });
+  pump();
+  return done;
+}
+
+/**
+ * Where the content of `page` is, as fractions of the page as shown (see
+ * `content_bounds` in the engine): `null` for a blank page. On the pool, so
+ * from a document a worker already holds; queued like a thumbnail.
+ */
+export function contentBoundsOnPool(bytes: Uint8Array, page: number): Promise<CropRect | null> {
+  ensurePoolSize(1);
+  const done = new Promise<CropRect | null>((resolve, reject) => {
+    queue.push({ bytes, page, scale: 0, kind: "bounds", resolve: (found) => resolve((found as CropRect | null) ?? null), reject });
   });
   pump();
   return done;

@@ -74,6 +74,60 @@ impl PreviewDocument {
         ))
     }
 
+    /// Where the page's content is, as fractions of the page as shown (the
+    /// same frame as `crop::crop` takes): the smallest box around what isn't
+    /// white, or `None` for a blank page. Read off the page drawn at about
+    /// `long_side` pixels on its longer side, so it sees what a reader sees -
+    /// white backgrounds, invisible OCR text and paths clipped away don't
+    /// count - and works on scans. A pixel is dark when one of its channels
+    /// is under `threshold`; a row or a column counts only with at least
+    /// `min_share` of its pixels dark, so a scan's dust doesn't.
+    pub fn content_bounds(
+        &self,
+        page: u32,
+        long_side: f32,
+        threshold: u8,
+        min_share: f32,
+    ) -> Result<Option<crate::operations::crop::FracBox>> {
+        let index = page.checked_sub(1).ok_or(PdfrsError::PageNotFound(page))? as usize;
+        let (width, height) = self
+            .parsed
+            .borrow_owner()
+            .pages()
+            .get(index)
+            .map(|p| p.render_dimensions())
+            .ok_or(PdfrsError::PageNotFound(page))?;
+        let scale = long_side / width.max(height).max(1.0);
+        let pixmap = self.draw(page, scale)?;
+        let (w, h) = (pixmap.width() as usize, pixmap.height() as usize);
+        if w == 0 || h == 0 {
+            return Ok(None);
+        }
+        let mut rows = vec![0u32; h];
+        let mut columns = vec![0u32; w];
+        for (i, pixel) in pixmap.data().iter().enumerate() {
+            if pixel.r < threshold || pixel.g < threshold || pixel.b < threshold {
+                rows[i / w] += 1;
+                columns[i % w] += 1;
+            }
+        }
+        let span = |counts: &[u32], length: usize| {
+            let needed = ((length as f32 * min_share).ceil() as u32).max(1);
+            let first = counts.iter().position(|&n| n >= needed)?;
+            let last = counts.iter().rposition(|&n| n >= needed)?;
+            Some((first, last + 1))
+        };
+        let (Some((top, bottom)), Some((left, right))) = (span(&rows, w), span(&columns, h)) else {
+            return Ok(None);
+        };
+        Ok(Some(crate::operations::crop::FracBox {
+            x: left as f64 / w as f64,
+            y: top as f64 / h as f64,
+            width: (right - left) as f64 / w as f64,
+            height: (bottom - top) as f64 / h as f64,
+        }))
+    }
+
     /// The page drawn, before it's encoded.
     fn draw(&self, page: u32, scale: f32) -> Result<hayro::vello_cpu::Pixmap> {
         let index = page.checked_sub(1).ok_or(PdfrsError::PageNotFound(page))? as usize;
@@ -138,6 +192,82 @@ mod tests {
         let mut bytes = Vec::new();
         doc.save_to(&mut bytes).expect("save should succeed");
         bytes
+    }
+
+    /// Two pages: on the first a black rectangle from (100, 200) to (400, 600)
+    /// on a 595 x 842 page, the second blank; `rotate` on the first.
+    fn rectangle_document(rotate: i64) -> lopdf::Document {
+        let mut doc = multi_page_document(2);
+        let pages = doc.get_pages();
+        let rect = doc.add_object(lopdf::Stream::new(
+            lopdf::dictionary! {},
+            b"0 g 100 200 300 400 re f".to_vec(),
+        ));
+        let blank = doc.add_object(lopdf::Stream::new(lopdf::dictionary! {}, Vec::new()));
+        for (page, content) in [(1, rect), (2, blank)] {
+            let dict = doc.get_object_mut(pages[&page]).unwrap().as_dict_mut().unwrap();
+            dict.set("Contents", content);
+            if page == 1 && rotate != 0 {
+                dict.set("Rotate", rotate);
+            }
+        }
+        doc
+    }
+
+    fn saved(doc: &mut lopdf::Document) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn content_bounds_find_what_is_drawn_and_nothing_on_a_blank_page() {
+        let document = PreviewDocument::new(saved(&mut rectangle_document(0))).unwrap();
+        let found = document
+            .content_bounds(1, 800.0, 245, 0.002)
+            .unwrap()
+            .expect("something drawn");
+        let near = |a: f64, b: f64| (a - b).abs() < 0.004;
+        assert!(near(found.x, 100.0 / 595.0), "{:?}", found);
+        assert!(near(found.width, 300.0 / 595.0), "{:?}", found);
+        assert!(near(found.y, 242.0 / 842.0), "{:?}", found);
+        assert!(near(found.height, 400.0 / 842.0), "{:?}", found);
+        assert_eq!(document.content_bounds(2, 800.0, 245, 0.002).unwrap(), None);
+        assert!(matches!(
+            document.content_bounds(3, 800.0, 245, 0.002),
+            Err(PdfrsError::PageNotFound(3))
+        ));
+    }
+
+    #[test]
+    fn cropping_to_the_content_bounds_leaves_only_the_content_on_any_turned_page() {
+        for rotate in [0, 90, 180, 270] {
+            let mut doc = rectangle_document(rotate);
+            let found = PreviewDocument::new(saved(&mut doc))
+                .unwrap()
+                .content_bounds(1, 800.0, 245, 0.002)
+                .unwrap()
+                .unwrap();
+            crate::operations::crop::crop(
+                &mut doc,
+                &[crate::operations::crop::PageCrop {
+                    page: 1,
+                    rect: Some(found),
+                }],
+            )
+            .unwrap();
+            let again = PreviewDocument::new(saved(&mut doc))
+                .unwrap()
+                .content_bounds(1, 800.0, 245, 0.002)
+                .unwrap()
+                .unwrap();
+            assert!(
+                again.x < 0.01 && again.y < 0.01 && again.width > 0.98 && again.height > 0.98,
+                "rotate {}: {:?}",
+                rotate,
+                again
+            );
+        }
     }
 
     #[test]

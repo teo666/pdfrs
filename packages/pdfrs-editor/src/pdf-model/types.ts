@@ -277,6 +277,33 @@ export interface PageLabelsOptions {
 }
 
 /** A page's size as it's shown, in points (visible part, `/Rotate` applied). */
+/**
+ * A box as fractions of a page as shown (its visible part, `/Rotate`
+ * applied), from the top-left corner: what `PdfDocument.cropPages` takes.
+ */
+export interface CropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** A page's MediaBox (in points, as shown) and the part of it shown, if not all of it. */
+export interface PageBoxes {
+  mediaWidth: number;
+  mediaHeight: number;
+  /** As fractions of the MediaBox as shown; null (or absent) when the whole page shows. */
+  crop?: CropRect | null;
+}
+
+/** How `PdfDocument.cropToContent` finds and pads the content. */
+export interface CropToContentOptions {
+  /** White kept around the content, in points (default 0). */
+  padding?: number;
+  /** One box for all the pages (the union of their content), so they stay one size. Default false: each page its own. */
+  uniform?: boolean;
+}
+
 export interface PageDimensions {
   width: number;
   height: number;
