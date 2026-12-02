@@ -19,8 +19,8 @@ pub mod rotate;
 pub mod split;
 pub mod stamp;
 pub mod text;
-pub mod watermark;
 mod text_metrics;
+pub mod watermark;
 
 #[cfg(test)]
 pub mod test_support {

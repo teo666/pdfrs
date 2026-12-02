@@ -1,5 +1,5 @@
 use lopdf::content::{Content, Operation};
-use lopdf::{Document, Object, ObjectId, Stream, dictionary};
+use lopdf::{dictionary, Document, Object, ObjectId, Stream};
 use serde::Deserialize;
 
 use std::collections::HashMap;
@@ -130,7 +130,9 @@ pub fn annotate(doc: &mut Document, assets: &[ImageAsset], annotations: &[Annota
     let mut targets: Vec<(u32, ObjectId, Vec<&Annotation>)> = Vec::new();
     for annotation in annotations {
         validate_annotation(annotation, assets.len())?;
-        let page_id = *pages.get(&annotation.page).ok_or(PdfrsError::PageNotFound(annotation.page))?;
+        let page_id = *pages
+            .get(&annotation.page)
+            .ok_or(PdfrsError::PageNotFound(annotation.page))?;
         match targets.iter_mut().find(|(page, _, _)| *page == annotation.page) {
             Some((_, _, grouped)) => grouped.push(annotation),
             None => targets.push((annotation.page, page_id, vec![annotation])),
@@ -207,8 +209,19 @@ pub fn annotate(doc: &mut Document, assets: &[ImageAsset], annotations: &[Annota
                     // page with /Rotate needs.
                     vec![cm(matrix), Operation::new("Do", vec![Object::Name(name.into_bytes())])]
                 }
-                AnnotationKind::Text { text: content, font, bold, italic, color, align } => {
-                    let face = FontFace { family: *font, bold: *bold, italic: *italic };
+                AnnotationKind::Text {
+                    text: content,
+                    font,
+                    bold,
+                    italic,
+                    color,
+                    align,
+                } => {
+                    let face = FontFace {
+                        family: *font,
+                        bold: *bold,
+                        italic: *italic,
+                    };
                     let font_id = match font_ids.get(&face) {
                         Some(id) => *id,
                         None => {
@@ -334,7 +347,9 @@ fn validate_annotation(annotation: &Annotation, asset_count: usize) -> Result<()
         )));
     }
     if !annotation.x.is_finite() || !annotation.y.is_finite() {
-        return Err(PdfrsError::InvalidArgument("posizione dell'annotazione non valida".to_string()));
+        return Err(PdfrsError::InvalidArgument(
+            "posizione dell'annotazione non valida".to_string(),
+        ));
     }
     if let Some(height) = annotation.height {
         if !height.is_finite() || height <= 0.0 {
@@ -466,11 +481,21 @@ pub(crate) fn page_rotation(doc: &Document, page_id: ObjectId) -> i64 {
         .and_then(|object| object.as_i64().ok())
         .unwrap_or(0);
     let normalized = ((degrees % 360) + 360) % 360;
-    if normalized % 90 == 0 { normalized } else { 0 }
+    if normalized % 90 == 0 {
+        normalized
+    } else {
+        0
+    }
 }
 
 fn cm(matrix: [f64; 6]) -> Operation {
-    Operation::new("cm", matrix.iter().map(|value| Object::Real(*value as f32)).collect::<Vec<_>>())
+    Operation::new(
+        "cm",
+        matrix
+            .iter()
+            .map(|value| Object::Real(*value as f32))
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// The content-stream operations that draw laid-out text into its box. The
@@ -497,8 +522,14 @@ fn text_operations(
             continue;
         }
         let (x, y) = layout.line_origin(index, align);
-        operations.push(Operation::new("Tm", vec![real(1.0), real(0.0), real(0.0), real(1.0), real(x), real(y)]));
-        operations.push(Operation::new("Tj", vec![Object::String(line.clone(), lopdf::StringFormat::Hexadecimal)]));
+        operations.push(Operation::new(
+            "Tm",
+            vec![real(1.0), real(0.0), real(0.0), real(1.0), real(x), real(y)],
+        ));
+        operations.push(Operation::new(
+            "Tj",
+            vec![Object::String(line.clone(), lopdf::StringFormat::Hexadecimal)],
+        ));
     }
     operations.push(Operation::new("ET", vec![]));
     operations
@@ -530,7 +561,10 @@ fn add_resource(doc: &mut Document, page_id: ObjectId, category: &[u8], name: &[
             }
             doc.get_object_mut(ref_id)?
         }
-        None => doc.get_or_create_resources(page_id).and_then(Object::as_dict_mut)?.get_mut(category)?,
+        None => doc
+            .get_or_create_resources(page_id)
+            .and_then(Object::as_dict_mut)?
+            .get_mut(category)?,
     };
     entries.as_dict_mut()?.set(name.to_vec(), Object::Reference(id));
     Ok(())
@@ -591,7 +625,14 @@ fn stamp_matrix(
     let centred = [1.0, 0.0, 0.0, 1.0, -0.5, -0.5];
     let scale = [stamp_width, 0.0, 0.0, stamp_height, 0.0, 0.0];
     let turn = [cos, sin, -sin, cos, 0.0, 0.0];
-    let to_centre = [1.0, 0.0, 0.0, 1.0, left + stamp_width / 2.0, bottom + stamp_height / 2.0];
+    let to_centre = [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        left + stamp_width / 2.0,
+        bottom + stamp_height / 2.0,
+    ];
 
     let place = multiply(multiply(multiply(centred, scale), turn), to_centre);
 
@@ -650,7 +691,10 @@ mod tests {
 
     /// `at`, turned by `rotation` degrees clockwise as the reader sees it.
     pub(super) fn turned(page: u32, x: f64, y: f64, width: f64, asset: usize, rotation: f64) -> Annotation {
-        Annotation { rotation, ..at(page, x, y, width, asset) }
+        Annotation {
+            rotation,
+            ..at(page, x, y, width, asset)
+        }
     }
 
     fn centered() -> Annotation {
@@ -659,7 +703,11 @@ mod tests {
 
     fn stamp(doc: &mut Document, page: u32) -> Result<()> {
         let (pixels, width, height) = tiny_image();
-        let asset = ImageAsset { pixels: &pixels, width, height };
+        let asset = ImageAsset {
+            pixels: &pixels,
+            width,
+            height,
+        };
         annotate(doc, &[asset], &[at(page, 0.25, 0.25, 0.5, 0)])
     }
 
@@ -689,7 +737,10 @@ mod tests {
             .rev()
             .find(|operation| operation.operator == "cm")
             .expect("the stamp should have written a cm");
-        cm.operands.iter().map(|operand| operand.as_float().unwrap() as f64).collect()
+        cm.operands
+            .iter()
+            .map(|operand| operand.as_float().unwrap() as f64)
+            .collect()
     }
 
     #[test]
@@ -705,7 +756,9 @@ mod tests {
 
         let content = doc.get_page_content(page_id);
         assert!(
-            content.windows(original.len()).any(|window| window == original.as_slice()),
+            content
+                .windows(original.len())
+                .any(|window| window == original.as_slice()),
             "the original content should still be there, untouched"
         );
         let ops = content_scan::scan(&content);
@@ -719,12 +772,20 @@ mod tests {
         let pages = doc.get_pages();
         let (first, second) = (pages[&1], pages[&2]);
         let shared = doc.get_page_contents(first)[0];
-        doc.get_object_mut(second).unwrap().as_dict_mut().unwrap().set("Contents", shared);
+        doc.get_object_mut(second)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Contents", shared);
         let before = doc.get_page_content(second);
 
         stamp(&mut doc, 1).unwrap();
 
-        assert_eq!(doc.get_page_content(second), before, "page 2 must not get page 1's stamp");
+        assert_eq!(
+            doc.get_page_content(second),
+            before,
+            "page 2 must not get page 1's stamp"
+        );
         assert_ne!(doc.get_page_contents(first)[0], shared);
     }
 
@@ -733,7 +794,10 @@ mod tests {
         let resources = doc.get_dictionary(page_id).unwrap().get(b"Resources").unwrap();
         let resources = doc.dereference(resources).unwrap().1.as_dict().unwrap();
         let xobjects = resources.get(b"XObject").unwrap().as_dict().unwrap();
-        xobjects.iter().map(|(_, value)| value.as_reference().unwrap()).collect()
+        xobjects
+            .iter()
+            .map(|(_, value)| value.as_reference().unwrap())
+            .collect()
     }
 
     #[test]
@@ -777,13 +841,20 @@ mod tests {
         let mut doc2 = multi_page_document(1);
         annotate(
             &mut doc2,
-            &[ImageAsset { pixels: &big, width: 100, height: 100 }],
+            &[ImageAsset {
+                pixels: &big,
+                width: 100,
+                height: 100,
+            }],
             &[centered()],
         )
         .unwrap();
         let big_id = xobject_ids(&doc2, 1)[0];
         let big_image = doc2.get_object(big_id).unwrap().as_stream().unwrap();
-        assert_eq!(big_image.dict.get(b"Filter").unwrap().as_name().unwrap(), b"FlateDecode");
+        assert_eq!(
+            big_image.dict.get(b"Filter").unwrap().as_name().unwrap(),
+            b"FlateDecode"
+        );
 
         let _ = (image, mask);
     }
@@ -805,7 +876,11 @@ mod tests {
             .unwrap()
             .as_reference()
             .unwrap();
-        doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().remove(b"Resources");
+        doc.get_object_mut(page_id)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .remove(b"Resources");
         doc.get_object_mut(parent_id)
             .unwrap()
             .as_dict_mut()
@@ -821,7 +896,10 @@ mod tests {
             page_resources.has(b"Font"),
             "the inherited resources must be carried onto the page, not replaced by an empty dict"
         );
-        assert!(page_resources.has(b"XObject"), "the signature should have been added too");
+        assert!(
+            page_resources.has(b"XObject"),
+            "the signature should have been added too"
+        );
 
         // And the shared parent must not have been given the signature.
         let parent = doc.get_dictionary(parent_id).unwrap();
@@ -874,7 +952,11 @@ mod tests {
                 assert!(
                     (-0.01..=595.01).contains(&px) && (-0.01..=842.01).contains(&py),
                     "rotation {}: corner ({},{}) -> ({},{}) is off the page",
-                    rotation, x, y, px, py
+                    rotation,
+                    x,
+                    y,
+                    px,
+                    py
                 );
             }
         }
@@ -896,14 +978,26 @@ mod tests {
         let mut doc = multi_page_document(1);
         let page_id = *doc.get_pages().get(&1).unwrap();
         let crop: Vec<Object> = vec![100.into(), 200.into(), 500.into(), 700.into()];
-        doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().set("CropBox", crop);
+        doc.get_object_mut(page_id)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("CropBox", crop);
 
         stamp(&mut doc, 1).unwrap(); // x 0.25, y 0.25, width 0.5
 
         let matrix = stamp_matrix_of(&doc, 1);
         assert_eq!(matrix[0], 0.5 * 400.0, "half the crop box's width");
-        assert_eq!(matrix[4], 100.0 + 0.25 * 400.0, "a quarter in from the crop box's left edge");
-        assert_eq!(matrix[5] + matrix[3], 700.0 - 0.25 * 500.0, "a quarter down from its top edge");
+        assert_eq!(
+            matrix[4],
+            100.0 + 0.25 * 400.0,
+            "a quarter in from the crop box's left edge"
+        );
+        assert_eq!(
+            matrix[5] + matrix[3],
+            700.0 - 0.25 * 500.0,
+            "a quarter down from its top edge"
+        );
     }
 
     /// Whatever /Rotate, a stamp as big as the page shown covers exactly the
@@ -918,17 +1012,30 @@ mod tests {
             dict.set("Rotate", rotation);
 
             let (pixels, width, height) = tiny_image();
-            let asset = ImageAsset { pixels: &pixels, width, height };
-            let whole = Annotation { height: Some(1.0), ..at(1, 0.0, 0.0, 1.0, 0) };
+            let asset = ImageAsset {
+                pixels: &pixels,
+                width,
+                height,
+            };
+            let whole = Annotation {
+                height: Some(1.0),
+                ..at(1, 0.0, 0.0, 1.0, 0)
+            };
             annotate(&mut doc, &[asset], &[whole]).unwrap();
 
-            let [a, b, c, d, e, f] = stamp_matrix_of(&doc, 1)[..] else { panic!("a cm has six operands") };
+            let [a, b, c, d, e, f] = stamp_matrix_of(&doc, 1)[..] else {
+                panic!("a cm has six operands")
+            };
             let mut corners: Vec<(i64, i64)> = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
                 .iter()
                 .map(|&(x, y)| ((a * x + c * y + e).round() as i64, (b * x + d * y + f).round() as i64))
                 .collect();
             corners.sort();
-            assert_eq!(corners, vec![(100, 200), (100, 700), (500, 200), (500, 700)], "rotation {rotation}");
+            assert_eq!(
+                corners,
+                vec![(100, 200), (100, 700), (500, 200), (500, 700)],
+                "rotation {rotation}"
+            );
         }
     }
 
@@ -939,7 +1046,10 @@ mod tests {
         let natural = stamp_matrix(&at(1, 0.1, 0.1, 0.5, 0), 0.5, 600.0, 800.0, 0, 0.0, 0.0);
         assert_eq!(natural[3], 0.5 * 600.0 * 0.5);
 
-        let stretched = Annotation { height: Some(0.25), ..at(1, 0.1, 0.1, 0.5, 0) };
+        let stretched = Annotation {
+            height: Some(0.25),
+            ..at(1, 0.1, 0.1, 0.5, 0)
+        };
         let matrix = stamp_matrix(&stretched, 0.5, 600.0, 800.0, 0, 0.0, 0.0);
         assert_eq!(matrix[0], 0.5 * 600.0, "the width is untouched");
         assert_eq!(matrix[3], 0.25 * 800.0, "the height is a quarter of the page's");
@@ -951,15 +1061,29 @@ mod tests {
         // into the matrix's `c` entry.
         let turned_page = stamp_matrix(&stretched, 0.5, 600.0, 800.0, 90, 0.0, 0.0);
         assert!((turned_page[2].abs() - 0.25 * 600.0).abs() < 1e-9);
-        assert!((turned_page[1].abs() - 0.5 * 800.0).abs() < 1e-9, "the width, the displayed one");
+        assert!(
+            (turned_page[1].abs() - 0.5 * 800.0).abs() < 1e-9,
+            "the width, the displayed one"
+        );
     }
 
     #[test]
     fn rejects_a_height_that_is_not_a_positive_number() {
         let mut doc = multi_page_document(1);
         let pixels = vec![0u8; 4];
-        let bad = Annotation { height: Some(0.0), ..at(1, 0.1, 0.1, 0.2, 0) };
-        let result = annotate(&mut doc, &[ImageAsset { pixels: &pixels, width: 1, height: 1 }], &[bad]);
+        let bad = Annotation {
+            height: Some(0.0),
+            ..at(1, 0.1, 0.1, 0.2, 0)
+        };
+        let result = annotate(
+            &mut doc,
+            &[ImageAsset {
+                pixels: &pixels,
+                width: 1,
+                height: 1,
+            }],
+            &[bad],
+        );
         assert!(result.is_err());
     }
 
@@ -1010,7 +1134,11 @@ mod tests {
         let (pixels, width, height) = tiny_image();
         let err = annotate(
             &mut doc,
-            &[ImageAsset { pixels: &pixels, width, height }],
+            &[ImageAsset {
+                pixels: &pixels,
+                width,
+                height,
+            }],
             &[turned(1, 0.2, 0.2, 0.3, 0, f64::NAN)],
         )
         .unwrap_err();
@@ -1022,7 +1150,11 @@ mod tests {
         let mut doc = multi_page_document(1);
         let err = annotate(
             &mut doc,
-            &[ImageAsset { pixels: &[0, 0, 0, 0], width: 4, height: 4 }],
+            &[ImageAsset {
+                pixels: &[0, 0, 0, 0],
+                width: 4,
+                height: 4,
+            }],
             &[centered()],
         )
         .unwrap_err();
@@ -1035,7 +1167,11 @@ mod tests {
         let (pixels, width, height) = tiny_image();
         let err = annotate(
             &mut doc,
-            &[ImageAsset { pixels: &pixels, width, height }],
+            &[ImageAsset {
+                pixels: &pixels,
+                width,
+                height,
+            }],
             &[at(9, 0.25, 0.25, 0.5, 0)],
         )
         .unwrap_err();
@@ -1050,7 +1186,11 @@ mod tests {
 
         let err = annotate(
             &mut doc,
-            &[ImageAsset { pixels: &pixels, width, height }],
+            &[ImageAsset {
+                pixels: &pixels,
+                width,
+                height,
+            }],
             // The first annotation is fine; the second points at nothing.
             &[at(1, 0.1, 0.1, 0.2, 0), at(1, 0.5, 0.5, 0.2, 7)],
         )
@@ -1073,8 +1213,16 @@ mod tests {
 
         annotate(
             &mut doc,
-            &[ImageAsset { pixels: &pixels, width, height }],
-            &[at(1, 0.1, 0.1, 0.2, 0), at(2, 0.1, 0.1, 0.2, 0), at(3, 0.1, 0.1, 0.2, 0)],
+            &[ImageAsset {
+                pixels: &pixels,
+                width,
+                height,
+            }],
+            &[
+                at(1, 0.1, 0.1, 0.2, 0),
+                at(2, 0.1, 0.1, 0.2, 0),
+                at(3, 0.1, 0.1, 0.2, 0),
+            ],
         )
         .unwrap();
 
@@ -1095,8 +1243,16 @@ mod tests {
         annotate(
             &mut doc,
             &[
-                ImageAsset { pixels: &red, width: 1, height: 1 },
-                ImageAsset { pixels: &blue, width: 1, height: 1 },
+                ImageAsset {
+                    pixels: &red,
+                    width: 1,
+                    height: 1,
+                },
+                ImageAsset {
+                    pixels: &blue,
+                    width: 1,
+                    height: 1,
+                },
             ],
             &[at(1, 0.1, 0.1, 0.2, 0), at(2, 0.1, 0.1, 0.2, 1)],
         )
@@ -1114,9 +1270,17 @@ mod tests {
         annotate(
             &mut doc,
             &[
-                ImageAsset { pixels: &pixels, width, height },
+                ImageAsset {
+                    pixels: &pixels,
+                    width,
+                    height,
+                },
                 // Never referenced by any annotation.
-                ImageAsset { pixels: &pixels, width, height },
+                ImageAsset {
+                    pixels: &pixels,
+                    width,
+                    height,
+                },
             ],
             &[at(1, 0.1, 0.1, 0.2, 0)],
         )
@@ -1135,8 +1299,16 @@ mod tests {
         let (pixels, width, height) = tiny_image();
         annotate(
             &mut doc,
-            &[ImageAsset { pixels: &pixels, width, height }],
-            &[at(1, 0.1, 0.1, 0.2, 0), at(1, 0.5, 0.5, 0.2, 0), at(1, 0.8, 0.2, 0.1, 0)],
+            &[ImageAsset {
+                pixels: &pixels,
+                width,
+                height,
+            }],
+            &[
+                at(1, 0.1, 0.1, 0.2, 0),
+                at(1, 0.5, 0.5, 0.2, 0),
+                at(1, 0.8, 0.2, 0.1, 0),
+            ],
         )
         .unwrap();
 
@@ -1193,8 +1365,14 @@ mod render_tests {
             }
         }
 
-        assert!(count > 0, "no matching pixels found: the annotation didn't get drawn at all");
-        (sum_x / count as f64 / width as f64, sum_y / count as f64 / height as f64)
+        assert!(
+            count > 0,
+            "no matching pixels found: the annotation didn't get drawn at all"
+        );
+        (
+            sum_x / count as f64 / width as f64,
+            sum_y / count as f64 / height as f64,
+        )
     }
 
     fn red_centroid(png: &[u8]) -> (f64, f64) {
@@ -1215,7 +1393,10 @@ mod render_tests {
         }
 
         assert!(count > 0, "no red pixels found: the signature didn't get drawn at all");
-        (sum_x / count as f64 / width as f64, sum_y / count as f64 / height as f64)
+        (
+            sum_x / count as f64 / width as f64,
+            sum_y / count as f64 / height as f64,
+        )
     }
 
     fn stamped_preview(rotation: Option<i64>, placement: Annotation) -> Vec<u8> {
@@ -1233,7 +1414,11 @@ mod render_tests {
         let pixels = vec![255u8, 0, 0, 255].repeat(16 * 16);
         annotate(
             &mut doc,
-            &[ImageAsset { pixels: &pixels, width: 16, height: 16 }],
+            &[ImageAsset {
+                pixels: &pixels,
+                width: 16,
+                height: 16,
+            }],
             &[placement],
         )
         .expect("annotate should succeed");
@@ -1272,7 +1457,12 @@ mod render_tests {
         let page_id = *doc.get_pages().get(&page).unwrap();
         let resources = doc.get_dictionary(page_id).unwrap().get(b"Resources").unwrap();
         let resources = doc.dereference(resources).unwrap().1.as_dict().unwrap();
-        let fonts = doc.dereference(resources.get(b"Font").unwrap()).unwrap().1.as_dict().unwrap();
+        let fonts = doc
+            .dereference(resources.get(b"Font").unwrap())
+            .unwrap()
+            .1
+            .as_dict()
+            .unwrap();
         assert!(fonts.has(b"F1"), "the page keeps its own fonts");
         fonts
             .iter()
@@ -1284,7 +1474,12 @@ mod render_tests {
     #[test]
     fn writes_text_as_text_in_a_standard_font() {
         let mut doc = multi_page_document(2);
-        annotate(&mut doc, &[], &[text_at(1, 0.1, 0.1, 0.5, "Ciao è"), text_at(2, 0.1, 0.1, 0.5, "Ancora")]).unwrap();
+        annotate(
+            &mut doc,
+            &[],
+            &[text_at(1, 0.1, 0.1, 0.5, "Ciao è"), text_at(2, 0.1, 0.1, 0.5, "Ancora")],
+        )
+        .unwrap();
 
         // Our font is a Type1 standard font: nothing embedded.
         let ours = our_fonts(&doc, 1);
@@ -1303,7 +1498,11 @@ mod render_tests {
             .filter(|op| op.operator == "Tj")
             .map(|op| op.operands[0].as_str().unwrap().to_vec())
             .collect();
-        assert!(shown.contains(&vec![b'C', b'i', b'a', b'o', b' ', 0xE8]), "got {:?}", shown);
+        assert!(
+            shown.contains(&vec![b'C', b'i', b'a', b'o', b' ', 0xE8]),
+            "got {:?}",
+            shown
+        );
 
         // The same face on two pages is one font object.
         assert_eq!(our_fonts(&doc, 2), ours);
@@ -1362,8 +1561,16 @@ mod render_tests {
         annotate(
             &mut doc,
             &[
-                ImageAsset { pixels: &red, width: 16, height: 16 },
-                ImageAsset { pixels: &blue, width: 16, height: 16 },
+                ImageAsset {
+                    pixels: &red,
+                    width: 16,
+                    height: 16,
+                },
+                ImageAsset {
+                    pixels: &blue,
+                    width: 16,
+                    height: 16,
+                },
             ],
             // Red top-left of page 1, blue bottom-right of page 2.
             &[at(1, 0.05, 0.05, 0.2, 0), at(2, 0.7, 0.8, 0.2, 1)],
@@ -1375,11 +1582,21 @@ mod render_tests {
 
         let page1 = render_page_preview(&bytes, 1, 0.5).unwrap();
         let (x1, y1) = colour_centroid(&page1, |r, g, b| r > 120 && g < 80 && b < 80);
-        assert!(x1 < 0.4 && y1 < 0.4, "page 1's red should be top-left, was ({}, {})", x1, y1);
+        assert!(
+            x1 < 0.4 && y1 < 0.4,
+            "page 1's red should be top-left, was ({}, {})",
+            x1,
+            y1
+        );
 
         let page2 = render_page_preview(&bytes, 2, 0.5).unwrap();
         let (x2, y2) = colour_centroid(&page2, |r, g, b| b > 120 && r < 80 && g < 80);
-        assert!(x2 > 0.6 && y2 > 0.6, "page 2's blue should be bottom-right, was ({}, {})", x2, y2);
+        assert!(
+            x2 > 0.6 && y2 > 0.6,
+            "page 2's blue should be bottom-right, was ({}, {})",
+            x2,
+            y2
+        );
 
         // And neither colour leaked onto the other page.
         let pixmap = Pixmap::from_png(std::io::Cursor::new(page1.as_slice())).unwrap();
@@ -1438,7 +1655,16 @@ mod render_tests {
         }
 
         let pixels = marker_image();
-        annotate(&mut doc, &[ImageAsset { pixels: &pixels, width: 40, height: 40 }], &[placement]).unwrap();
+        annotate(
+            &mut doc,
+            &[ImageAsset {
+                pixels: &pixels,
+                width: 40,
+                height: 40,
+            }],
+            &[placement],
+        )
+        .unwrap();
 
         let mut bytes = Vec::new();
         doc.save_to(&mut bytes).unwrap();
@@ -1498,7 +1724,11 @@ mod render_tests {
             let pixels = marker_image();
             annotate(
                 &mut doc,
-                &[ImageAsset { pixels: &pixels, width: 40, height: 40 }],
+                &[ImageAsset {
+                    pixels: &pixels,
+                    width: 40,
+                    height: 40,
+                }],
                 &[at(1, 0.2, 0.2, 0.4, 0)],
             )
             .unwrap();
@@ -1517,13 +1747,13 @@ mod render_tests {
 
         // Same place, same way up, whatever the page left behind.
         assert!(
-            (clean.0.0 - dirty.0.0).abs() < 0.01 && (clean.0.1 - dirty.0.1).abs() < 0.01,
+            (clean.0 .0 - dirty.0 .0).abs() < 0.01 && (clean.0 .1 - dirty.0 .1).abs() < 0.01,
             "red band moved: clean {:?} vs dirty {:?}",
             clean.0,
             dirty.0
         );
         assert!(
-            (clean.1.0 - dirty.1.0).abs() < 0.01 && (clean.1.1 - dirty.1.1).abs() < 0.01,
+            (clean.1 .0 - dirty.1 .0).abs() < 0.01 && (clean.1 .1 - dirty.1 .1).abs() < 0.01,
             "blue band moved: clean {:?} vs dirty {:?}",
             clean.1,
             dirty.1
@@ -1606,7 +1836,11 @@ mod render_tests {
         let pixels = vec![255u8, 0, 0, 0].repeat(16 * 16);
         annotate(
             &mut doc,
-            &[ImageAsset { pixels: &pixels, width: 16, height: 16 }],
+            &[ImageAsset {
+                pixels: &pixels,
+                width: 16,
+                height: 16,
+            }],
             &[at(1, 0.05, 0.05, 0.4, 0)],
         )
         .unwrap();
@@ -1642,7 +1876,11 @@ mod render_tests {
             let pixels = [255u8, 0, 0, 255].repeat(16 * 16);
             annotate(
                 &mut doc,
-                &[ImageAsset { pixels: &pixels, width: 16, height: 16 }],
+                &[ImageAsset {
+                    pixels: &pixels,
+                    width: 16,
+                    height: 16,
+                }],
                 &[at(1, 0.5, 0.5, 0.2, 0)],
             )
             .unwrap();
@@ -1658,7 +1896,10 @@ mod render_tests {
             assert!(
                 (x - expected.0).abs() < 0.02 && (y - expected.1).abs() < 0.02,
                 "rotation {}: expected the square's centre at {:?}, it was at ({}, {})",
-                rotation, expected, x, y
+                rotation,
+                expected,
+                x,
+                y
             );
         }
     }

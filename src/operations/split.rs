@@ -28,7 +28,9 @@ pub fn split(doc: &Document, ranges: &[PageRange]) -> Result<Vec<Document>> {
             }
 
             let mut out = doc.clone();
-            let pages_to_remove: Vec<u32> = (1..=page_count).filter(|n| *n < range.start || *n > range.end).collect();
+            let pages_to_remove: Vec<u32> = (1..=page_count)
+                .filter(|n| *n < range.start || *n > range.end)
+                .collect();
             out.delete_pages(&pages_to_remove);
             out.prune_objects();
             out.renumber_objects();

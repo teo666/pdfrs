@@ -53,12 +53,10 @@ pub fn merge(docs: Vec<Document>) -> Result<Document> {
         }
     }
 
-    let (pages_id, pages_object) = pages_object.ok_or_else(|| {
-        PdfrsError::InvalidArgument("no PDF document contains a Pages root".to_string())
-    })?;
-    let (catalog_id, catalog_object) = catalog_object.ok_or_else(|| {
-        PdfrsError::InvalidArgument("no PDF document contains a Catalog root".to_string())
-    })?;
+    let (pages_id, pages_object) =
+        pages_object.ok_or_else(|| PdfrsError::InvalidArgument("no PDF document contains a Pages root".to_string()))?;
+    let (catalog_id, catalog_object) = catalog_object
+        .ok_or_else(|| PdfrsError::InvalidArgument("no PDF document contains a Catalog root".to_string()))?;
 
     for (object_id, object) in &documents_pages {
         if let Ok(dictionary) = object.as_dict() {

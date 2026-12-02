@@ -126,7 +126,11 @@ pub async fn watermark_image_pdf(
 ) -> std::result::Result<Uint8Array, JsValue> {
     let options: operations::watermark::ImageWatermarkOptions = parse_options(options)?;
     let pixels = image.to_vec();
-    let asset = operations::stamp::ImageAsset { pixels: &pixels, width, height };
+    let asset = operations::stamp::ImageAsset {
+        pixels: &pixels,
+        width,
+        height,
+    };
     let mut doc = load(&file.to_vec())?;
     operations::watermark::watermark_image(&mut doc, asset, &options)?;
     Ok(save(&mut doc)?)
@@ -176,7 +180,12 @@ pub async fn encrypt_pdf(
         parse_options(options)?
     };
     let mut doc = load(&file.to_vec())?;
-    operations::crypto::encrypt(&mut doc, &owner_password, &user_password, options.permissions.unwrap_or_default())?;
+    operations::crypto::encrypt(
+        &mut doc,
+        &owner_password,
+        &user_password,
+        options.permissions.unwrap_or_default(),
+    )?;
     Ok(save(&mut doc)?)
 }
 
@@ -274,10 +283,7 @@ pub async fn annotate_pdf(
     }
 
     // Held in a Vec so the borrowed slices below outlive the call.
-    let pixel_buffers: Vec<Vec<u8>> = assets
-        .iter()
-        .map(|value| Uint8Array::new(&value).to_vec())
-        .collect();
+    let pixel_buffers: Vec<Vec<u8>> = assets.iter().map(|value| Uint8Array::new(&value).to_vec()).collect();
 
     let assets: Vec<operations::stamp::ImageAsset> = pixel_buffers
         .iter()
@@ -385,7 +391,11 @@ pub async fn extract_image(
 /// transparent margins; the pages themselves don't change.
 #[cfg(all(feature = "preview", feature = "image-import"))]
 #[wasm_bindgen]
-pub async fn replace_image(file: Uint8Array, key: String, image: Uint8Array) -> std::result::Result<Uint8Array, JsValue> {
+pub async fn replace_image(
+    file: Uint8Array,
+    key: String,
+    image: Uint8Array,
+) -> std::result::Result<Uint8Array, JsValue> {
     let mut doc = load(&file.to_vec())?;
     operations::image_edit::replace(&mut doc, &key, &image.to_vec())?;
     Ok(save(&mut doc)?)

@@ -51,7 +51,10 @@ impl PdfPermissions {
         let mut bits = Permissions::COPYABLE_FOR_ACCESSIBILITY;
         let flags = [
             (self.print, Permissions::PRINTABLE),
-            (self.print && self.print_high_quality, Permissions::PRINTABLE_IN_HIGH_QUALITY),
+            (
+                self.print && self.print_high_quality,
+                Permissions::PRINTABLE_IN_HIGH_QUALITY,
+            ),
             (self.copy, Permissions::COPYABLE),
             (self.modify, Permissions::MODIFIABLE),
             (self.annotate, Permissions::ANNOTABLE),
@@ -94,7 +97,9 @@ pub fn read_permissions(bytes: &[u8]) -> Result<Option<PdfPermissions>> {
         Ok(dict) => {
             let p = dict.get(b"P").and_then(|p| p.as_i64()).unwrap_or(-1);
             // A 32-bit signed value: its bit pattern is what counts.
-            Ok(Some(PdfPermissions::from_lopdf(Permissions::from_bits_truncate(p as u32 as u64))))
+            Ok(Some(PdfPermissions::from_lopdf(Permissions::from_bits_truncate(
+                p as u32 as u64,
+            ))))
         }
         Err(_) => Ok(None),
     }
@@ -163,7 +168,9 @@ pub fn restore_encryption(original: &[u8], edited: &mut Document) -> Result<()> 
     if let Ok(id) = source.trailer.get(b"ID") {
         edited.trailer.set("ID", id.clone());
     }
-    edited.encrypt(state).map_err(|err| PdfrsError::InvalidArgument(err.to_string()))
+    edited
+        .encrypt(state)
+        .map_err(|err| PdfrsError::InvalidArgument(err.to_string()))
 }
 
 /// Loads an encrypted PDF and returns it already decrypted (no `/Encrypt` entry,
@@ -281,7 +288,13 @@ mod tests {
         // Locked: read from /P, no password needed.
         let read = read_permissions(&bytes).unwrap().expect("encrypted");
         // No printing at all also means no printing at full quality.
-        assert_eq!(read, PdfPermissions { print_high_quality: false, ..restricted });
+        assert_eq!(
+            read,
+            PdfPermissions {
+                print_high_quality: false,
+                ..restricted
+            }
+        );
 
         // /Perms agrees with /P: the file still opens with either password.
         assert_eq!(load_decrypted(&bytes, "user").unwrap().get_pages().len(), 2);
@@ -323,7 +336,11 @@ mod tests {
     fn edited(bytes: &[u8]) -> Document {
         let mut doc = Document::load_mem(bytes).unwrap();
         let first = doc.get_pages()[&1];
-        doc.get_object_mut(first).unwrap().as_dict_mut().unwrap().set("Rotate", 90);
+        doc.get_object_mut(first)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Rotate", 90);
         let mut out = Vec::new();
         doc.save_to(&mut out).unwrap();
         Document::load_mem(&out).unwrap()
@@ -331,7 +348,11 @@ mod tests {
 
     #[test]
     fn an_edited_file_gets_its_restrictions_back_with_the_same_owner_password() {
-        let restricted = PdfPermissions { print: false, copy: false, ..PdfPermissions::default() };
+        let restricted = PdfPermissions {
+            print: false,
+            copy: false,
+            ..PdfPermissions::default()
+        };
         let original = restricted_bytes("owner", "", restricted);
 
         let mut doc = edited(&original);
@@ -341,10 +362,26 @@ mod tests {
         doc.save_to(&mut bytes).unwrap();
 
         assert!(!needs_password(&bytes).unwrap(), "still opens without a password");
-        assert_eq!(read_permissions(&bytes).unwrap(), Some(PdfPermissions { print_high_quality: false, ..restricted }));
+        assert_eq!(
+            read_permissions(&bytes).unwrap(),
+            Some(PdfPermissions {
+                print_high_quality: false,
+                ..restricted
+            })
+        );
         let unlocked = load_decrypted(&bytes, "owner").unwrap();
         let first = unlocked.get_pages()[&1];
-        assert_eq!(unlocked.get_dictionary(first).unwrap().get(b"Rotate").unwrap().as_i64().unwrap(), 90, "the edit is in");
+        assert_eq!(
+            unlocked
+                .get_dictionary(first)
+                .unwrap()
+                .get(b"Rotate")
+                .unwrap()
+                .as_i64()
+                .unwrap(),
+            90,
+            "the edit is in"
+        );
 
         // The previews read it too, with the empty password.
         #[cfg(feature = "preview")]
@@ -357,7 +394,11 @@ mod tests {
         let mut doc = multi_page_document(2);
         let id = lopdf::Object::string_literal("abcdefghijklmnop");
         doc.trailer.set("ID", vec![id.clone(), id]);
-        let permissions = PdfPermissions { modify: false, ..PdfPermissions::default() }.to_lopdf();
+        let permissions = PdfPermissions {
+            modify: false,
+            ..PdfPermissions::default()
+        }
+        .to_lopdf();
         let state = EncryptionState::try_from(EncryptionVersion::V2 {
             document: &doc,
             owner_password: "owner",

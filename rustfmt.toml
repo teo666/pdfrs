@@ -1,0 +1,3 @@
+# Lines up to 120 characters: what the code was written to (99% of lines
+# were under 115 when rustfmt came in), instead of rustfmt's default 100.
+max_width = 120

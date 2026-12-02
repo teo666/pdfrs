@@ -125,7 +125,9 @@ pub(crate) struct SourcePageInfo {
 pub fn nup(doc: &Document, options: NUpOptions) -> Result<Document> {
     let source_pages = doc.get_pages();
     if source_pages.is_empty() {
-        return Err(PdfrsError::InvalidArgument("il documento non contiene pagine".to_string()));
+        return Err(PdfrsError::InvalidArgument(
+            "il documento non contiene pagine".to_string(),
+        ));
     }
 
     // Clone the source document so we keep all existing resources (fonts, images, forms).
@@ -256,10 +258,7 @@ pub fn nup(doc: &Document, options: NUpOptions) -> Result<Document> {
         }),
     );
 
-    let mut catalog_dict = out_doc
-        .get_dictionary(catalog_id)
-        .cloned()
-        .unwrap_or_default();
+    let mut catalog_dict = out_doc.get_dictionary(catalog_id).cloned().unwrap_or_default();
     catalog_dict.set("Type", "Catalog");
     catalog_dict.set("Pages", pages_id);
     catalog_dict.remove(b"Outlines");
@@ -278,11 +277,7 @@ pub fn nup(doc: &Document, options: NUpOptions) -> Result<Document> {
 }
 
 /// Converts an existing page object into a reusable Form XObject stream.
-pub(crate) fn create_page_form_xobject(
-    doc: &mut Document,
-    page_id: ObjectId,
-    page_num: u32,
-) -> Result<SourcePageInfo> {
+pub(crate) fn create_page_form_xobject(doc: &mut Document, page_id: ObjectId, page_num: u32) -> Result<SourcePageInfo> {
     // The part of the page that is shown (CropBox within MediaBox): the
     // Form's BBox clips to it, so what the page hides stays hidden on the sheet.
     let (media_x, media_y, width, height) = get_visible_box(doc, page_id, page_num)?;
@@ -604,7 +599,11 @@ pub(crate) fn get_page_rotation(doc: &Document, page_id: ObjectId) -> i64 {
         .and_then(|object| object.as_i64().ok())
         .unwrap_or(0);
     let normalized = ((degrees % 360) + 360) % 360;
-    if normalized % 90 == 0 { normalized } else { 0 }
+    if normalized % 90 == 0 {
+        normalized
+    } else {
+        0
+    }
 }
 
 pub(crate) fn get_page_resources_dict(doc: &Document, page_id: ObjectId) -> Result<Option<Object>> {
@@ -637,12 +636,23 @@ mod tests {
         let original = b"q 20 0 0 20 100 100 cm BI /W 2 /H 1 /CS /G /BPC 8 /F /AHx ID 00FF> EI Q".to_vec();
         crate::operations::content_scan::set_page_content(&mut doc, page_id, original.clone()).unwrap();
 
-        let result = nup(&doc, NUpOptions { layout: NUpLayout::Preset(2), ..Default::default() }).unwrap();
+        let result = nup(
+            &doc,
+            NUpOptions {
+                layout: NUpLayout::Preset(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
 
-        let found = result.objects.values().filter_map(|object| object.as_stream().ok()).any(|stream| {
-            let data = stream.decompressed_content().unwrap_or_else(|_| stream.content.clone());
-            data.windows(original.len()).any(|window| window == original.as_slice())
-        });
+        let found = result
+            .objects
+            .values()
+            .filter_map(|object| object.as_stream().ok())
+            .any(|stream| {
+                let data = stream.decompressed_content().unwrap_or_else(|_| stream.content.clone());
+                data.windows(original.len()).any(|window| window == original.as_slice())
+            });
         assert!(found, "the inline image should reach the sheet untouched");
     }
 
@@ -747,7 +757,11 @@ mod crop_box_tests {
 
         let page_id = *sheet.get_pages().get(&1).unwrap();
         let (_, _, width, height) = get_page_box(&sheet, page_id, 1).unwrap();
-        assert_eq!((width.round(), height.round()), (400.0, 500.0), "the sheet is the size of the page shown");
+        assert_eq!(
+            (width.round(), height.round()),
+            (400.0, 500.0),
+            "the sheet is the size of the page shown"
+        );
         let (red, blue) = colours(&mut sheet, 1);
         assert_eq!(red, 0, "nothing the page hides reaches the sheet");
         assert!(blue > 0);
@@ -756,7 +770,14 @@ mod crop_box_tests {
     #[test]
     fn an_n_up_sheet_shows_only_the_crop_box() {
         let doc = cropped_document();
-        let mut sheet = nup(&doc, NUpOptions { layout: NUpLayout::Preset(4), ..Default::default() }).unwrap();
+        let mut sheet = nup(
+            &doc,
+            NUpOptions {
+                layout: NUpLayout::Preset(4),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let (red, blue) = colours(&mut sheet, 1);
         assert_eq!(red, 0, "nothing the page hides reaches the sheet");
         assert!(blue > 0);
