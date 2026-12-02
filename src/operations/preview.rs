@@ -3,7 +3,7 @@ use std::sync::Arc;
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::palette::css::WHITE;
-use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
+use hayro::{render, PixmapSettings, RenderCache, RenderSettings};
 use self_cell::self_cell;
 
 use crate::error::{PdfrsError, Result};
@@ -52,7 +52,11 @@ impl PreviewDocument {
         // zlib level 3 with the Sub filter: measured on books, datasheets and
         // scans (see `bench`), it encodes ~40% faster than the default
         // (level 6, adaptive filter) for 5-15% bigger files.
-        encode_with(&self.draw(page, scale)?, png::DeflateCompression::Level(3), Some(png::Filter::Sub))
+        encode_with(
+            &self.draw(page, scale)?,
+            png::DeflateCompression::Level(3),
+            Some(png::Filter::Sub),
+        )
     }
 
     /// Renders `page` to raw RGBA pixels, row by row from the top left:
@@ -63,7 +67,11 @@ impl PreviewDocument {
     /// on opaque white every alpha is 255, so they are plain RGBA as they are.
     pub fn render_pixels(&self, page: u32, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
         let pixmap = self.draw(page, scale)?;
-        Ok((pixmap.width() as u32, pixmap.height() as u32, pixmap.data_as_u8_slice().to_vec()))
+        Ok((
+            pixmap.width() as u32,
+            pixmap.height() as u32,
+            pixmap.data_as_u8_slice().to_vec(),
+        ))
     }
 
     /// The page drawn, before it's encoded.
@@ -138,7 +146,11 @@ mod tests {
 
         let png = render_page_preview(&bytes, 1, 1.0).expect("render should succeed");
 
-        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "output should start with the PNG magic bytes");
+        assert_eq!(
+            &png[..8],
+            b"\x89PNG\r\n\x1a\n",
+            "output should start with the PNG magic bytes"
+        );
     }
 
     #[test]
@@ -221,8 +233,14 @@ mod tests {
             return;
         };
         let bytes = std::fs::read(&path).expect("the file should be readable");
-        let pages: u32 = std::env::var("PDFRS_BENCH_PAGES").ok().and_then(|n| n.parse().ok()).unwrap_or(15);
-        let scale: f32 = std::env::var("PDFRS_BENCH_SCALE").ok().and_then(|n| n.parse().ok()).unwrap_or(0.4);
+        let pages: u32 = std::env::var("PDFRS_BENCH_PAGES")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(15);
+        let scale: f32 = std::env::var("PDFRS_BENCH_SCALE")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0.4);
 
         let document = PreviewDocument::new(bytes.clone()).expect("the document should be read");
         let pages = pages.min(document.page_count());
@@ -256,7 +274,13 @@ mod tests {
         }
         eprintln!("{}: {} pages, drawing {:?}", path, pages, drawn);
         for ((name, _), (time, size)) in variants.iter().zip(encoded.iter().zip(sizes)) {
-            eprintln!("  {:<15} encoding {:>10.1?} ({:>3.0}% of drawing), {} KB", name, time, time.as_secs_f64() / drawn.as_secs_f64() * 100.0, size / 1024);
+            eprintln!(
+                "  {:<15} encoding {:>10.1?} ({:>3.0}% of drawing), {} KB",
+                name,
+                time,
+                time.as_secs_f64() / drawn.as_secs_f64() * 100.0,
+                size / 1024
+            );
         }
     }
 
@@ -277,7 +301,10 @@ mod tests {
         assert!(pixels.chunks_exact(4).all(|p| p[3] == 255), "a pixel isn't opaque");
         let without_alpha: Vec<u8> = pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
         assert!(without_alpha == rgb, "the colours differ from the PNG's");
-        assert!(matches!(document.render_pixels(3, 0.5), Err(PdfrsError::PageNotFound(3))));
+        assert!(matches!(
+            document.render_pixels(3, 0.5),
+            Err(PdfrsError::PageNotFound(3))
+        ));
     }
 
     #[test]

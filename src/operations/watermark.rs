@@ -105,27 +105,44 @@ const EDGE_MARGIN: f64 = 0.05;
 /// Draws the watermark on the chosen pages (all by default), in one pass.
 pub fn watermark(doc: &mut Document, options: &WatermarkOptions) -> Result<()> {
     if options.text.trim().is_empty() {
-        return Err(PdfrsError::InvalidArgument("il testo della filigrana è vuoto".to_string()));
+        return Err(PdfrsError::InvalidArgument(
+            "il testo della filigrana è vuoto".to_string(),
+        ));
     }
     if !options.angle.is_finite() {
-        return Err(PdfrsError::InvalidArgument(format!("angolo della filigrana non valido: {}", options.angle)));
+        return Err(PdfrsError::InvalidArgument(format!(
+            "angolo della filigrana non valido: {}",
+            options.angle
+        )));
     }
     if let WatermarkSize::Points(points) = options.size {
         if !points.is_finite() || points <= 0.0 {
             return Err(PdfrsError::InvalidArgument(format!(
-                "dimensione della filigrana non valida: {}", points
+                "dimensione della filigrana non valida: {}",
+                points
             )));
         }
     }
 
-    let face = FontFace { family: options.font, bold: options.bold, italic: options.italic };
+    let face = FontFace {
+        family: options.font,
+        bold: options.bold,
+        italic: options.italic,
+    };
     let layout = text::layout(&options.text, face);
     let aspect = layout.height / layout.width;
     let size = options.size;
-    let boxes = placements(doc, &options.pages, options.angle, options.position, aspect, |width, height, fit| match size {
-        WatermarkSize::Points(points) => layout.width * points,
-        WatermarkSize::Keyword(SizeKeyword::Fit) => fit(width, height),
-    })?;
+    let boxes = placements(
+        doc,
+        &options.pages,
+        options.angle,
+        options.position,
+        aspect,
+        |width, height, fit| match size {
+            WatermarkSize::Points(points) => layout.width * points,
+            WatermarkSize::Keyword(SizeKeyword::Fit) => fit(width, height),
+        },
+    )?;
     let annotations: Vec<Annotation> = boxes
         .into_iter()
         .map(|placed| Annotation {
@@ -196,7 +213,10 @@ fn placements(
     // The turned box (w·cos + h·sin by w·sin + h·cos, h = w·aspect) filling
     // FIT_SHARE of the page in whichever direction is tighter.
     let fit = |width: f64, height: f64| {
-        f64::min(FIT_SHARE * width / (cos + aspect * sin), FIT_SHARE * height / (sin + aspect * cos))
+        f64::min(
+            FIT_SHARE * width / (cos + aspect * sin),
+            FIT_SHARE * height / (sin + aspect * cos),
+        )
     };
 
     let mut placed = Vec::with_capacity(pages.len());
@@ -250,10 +270,15 @@ pub struct ImageWatermarkOptions {
 /// image object for all of them, its transparency kept.
 pub fn watermark_image(doc: &mut Document, image: ImageAsset, options: &ImageWatermarkOptions) -> Result<()> {
     if image.width == 0 || image.height == 0 {
-        return Err(PdfrsError::InvalidArgument("l'immagine della filigrana è vuota".to_string()));
+        return Err(PdfrsError::InvalidArgument(
+            "l'immagine della filigrana è vuota".to_string(),
+        ));
     }
     if !options.angle.is_finite() {
-        return Err(PdfrsError::InvalidArgument(format!("angolo della filigrana non valido: {}", options.angle)));
+        return Err(PdfrsError::InvalidArgument(format!(
+            "angolo della filigrana non valido: {}",
+            options.angle
+        )));
     }
     if let WatermarkSize::Points(share) = options.size {
         if !share.is_finite() || share <= 0.0 || share > 1.0 {
@@ -265,10 +290,17 @@ pub fn watermark_image(doc: &mut Document, image: ImageAsset, options: &ImageWat
     }
     let aspect = image.height as f64 / image.width as f64;
     let size = options.size;
-    let boxes = placements(doc, &options.pages, options.angle, options.position, aspect, |width, height, fit| match size {
-        WatermarkSize::Points(share) => share * width,
-        WatermarkSize::Keyword(SizeKeyword::Fit) => fit(width, height),
-    })?;
+    let boxes = placements(
+        doc,
+        &options.pages,
+        options.angle,
+        options.position,
+        aspect,
+        |width, height, fit| match size {
+            WatermarkSize::Points(share) => share * width,
+            WatermarkSize::Keyword(SizeKeyword::Fit) => fit(width, height),
+        },
+    )?;
     let annotations: Vec<Annotation> = boxes
         .into_iter()
         .map(|placed| placed.annotation(options.angle, options.opacity, options.layer))
@@ -339,13 +371,23 @@ pub struct PageLabelOptions {
 /// bottom of a turned page too.
 pub fn page_labels(doc: &mut Document, options: &PageLabelOptions) -> Result<()> {
     if !options.size.is_finite() || options.size <= 0.0 {
-        return Err(PdfrsError::InvalidArgument(format!("dimensione del testo non valida: {}", options.size)));
+        return Err(PdfrsError::InvalidArgument(format!(
+            "dimensione del testo non valida: {}",
+            options.size
+        )));
     }
     if !options.margin.is_finite() || options.margin < 0.0 {
-        return Err(PdfrsError::InvalidArgument(format!("margine non valido: {}", options.margin)));
+        return Err(PdfrsError::InvalidArgument(format!(
+            "margine non valido: {}",
+            options.margin
+        )));
     }
     let all = doc.get_pages();
-    let face = FontFace { family: options.font, bold: options.bold, italic: options.italic };
+    let face = FontFace {
+        family: options.font,
+        bold: options.bold,
+        italic: options.italic,
+    };
     use LabelPosition::*;
     let align = match options.position {
         TopLeft | BottomLeft => TextAlign::Left,
@@ -427,7 +469,8 @@ pub fn blank_page(width: f64, height: f64) -> Result<Document> {
     for side in [width, height] {
         if !side.is_finite() || side < 1.0 || side > MAX_SIDE {
             return Err(PdfrsError::InvalidArgument(format!(
-                "misura della pagina non valida: {} punti (da 1 a {MAX_SIDE})", side
+                "misura della pagina non valida: {} punti (da 1 a {MAX_SIDE})",
+                side
             )));
         }
     }
@@ -502,7 +545,14 @@ mod tests {
         let pages = doc.get_pages();
         let before: Vec<Vec<u8>> = pages.values().map(|id| doc.get_page_content(*id)).collect();
 
-        watermark(&mut doc, &WatermarkOptions { pages: Some(vec![2, 2]), ..options("BOZZA") }).unwrap();
+        watermark(
+            &mut doc,
+            &WatermarkOptions {
+                pages: Some(vec![2, 2]),
+                ..options("BOZZA")
+            },
+        )
+        .unwrap();
 
         let after: Vec<Vec<u8>> = pages.values().map(|id| doc.get_page_content(*id)).collect();
         assert_eq!(after[0], before[0]);
@@ -513,7 +563,14 @@ mod tests {
     #[test]
     fn opacity_becomes_a_graphics_state_shared_by_the_pages() {
         let mut doc = multi_page_document(2);
-        watermark(&mut doc, &WatermarkOptions { opacity: 0.25, ..options("BOZZA") }).unwrap();
+        watermark(
+            &mut doc,
+            &WatermarkOptions {
+                opacity: 0.25,
+                ..options("BOZZA")
+            },
+        )
+        .unwrap();
 
         let states: Vec<_> = doc
             .objects
@@ -533,10 +590,20 @@ mod tests {
         let mut doc = multi_page_document(1);
         let page_id = doc.get_pages()[&1];
         let original = doc.get_page_content(page_id);
-        watermark(&mut doc, &WatermarkOptions { layer: Layer::Under, ..options("BOZZA") }).unwrap();
+        watermark(
+            &mut doc,
+            &WatermarkOptions {
+                layer: Layer::Under,
+                ..options("BOZZA")
+            },
+        )
+        .unwrap();
 
         let content = doc.get_page_content(page_id);
-        let original_at = content.windows(original.len()).position(|window| window == original.as_slice()).unwrap();
+        let original_at = content
+            .windows(original.len())
+            .position(|window| window == original.as_slice())
+            .unwrap();
         let text_at = content.windows(2).position(|window| window == b"BT").unwrap();
         assert!(text_at < original_at, "the watermark's text must come first");
     }
@@ -545,32 +612,82 @@ mod tests {
     fn rejects_what_it_cannot_draw() {
         let mut doc = multi_page_document(2);
         assert!(watermark(&mut doc, &options("  ")).is_err());
-        assert!(watermark(&mut doc, &WatermarkOptions { pages: Some(vec![3]), ..options("X") }).is_err());
-        assert!(watermark(&mut doc, &WatermarkOptions { size: WatermarkSize::Points(0.0), ..options("X") }).is_err());
-        assert!(watermark(&mut doc, &WatermarkOptions { opacity: 1.5, ..options("X") }).is_err());
+        assert!(watermark(
+            &mut doc,
+            &WatermarkOptions {
+                pages: Some(vec![3]),
+                ..options("X")
+            }
+        )
+        .is_err());
+        assert!(watermark(
+            &mut doc,
+            &WatermarkOptions {
+                size: WatermarkSize::Points(0.0),
+                ..options("X")
+            }
+        )
+        .is_err());
+        assert!(watermark(
+            &mut doc,
+            &WatermarkOptions {
+                opacity: 1.5,
+                ..options("X")
+            }
+        )
+        .is_err());
     }
 
     #[test]
     fn page_sizes_are_as_shown() {
         let mut doc = multi_page_document(3);
         let pages = doc.get_pages();
-        doc.get_object_mut(pages[&2]).unwrap().as_dict_mut().unwrap().set("Rotate", 90);
-        doc.get_object_mut(pages[&3]).unwrap().as_dict_mut().unwrap().set(
-            "CropBox",
-            vec![10.into(), 20.into(), 310.into(), 420.into()],
-        );
+        doc.get_object_mut(pages[&2])
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Rotate", 90);
+        doc.get_object_mut(pages[&3])
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("CropBox", vec![10.into(), 20.into(), 310.into(), 420.into()]);
 
         let sizes = page_sizes(&doc).unwrap();
-        assert_eq!(sizes[0], PageSize { width: 595.0, height: 842.0 });
-        assert_eq!(sizes[1], PageSize { width: 842.0, height: 595.0 });
-        assert_eq!(sizes[2], PageSize { width: 300.0, height: 400.0 });
+        assert_eq!(
+            sizes[0],
+            PageSize {
+                width: 595.0,
+                height: 842.0
+            }
+        );
+        assert_eq!(
+            sizes[1],
+            PageSize {
+                width: 842.0,
+                height: 595.0
+            }
+        );
+        assert_eq!(
+            sizes[2],
+            PageSize {
+                width: 300.0,
+                height: 400.0
+            }
+        );
     }
 
     #[test]
     fn a_blank_page_of_the_size_asked_for() {
         let mut doc = blank_page(400.0, 300.0).unwrap();
         assert_eq!(doc.get_pages().len(), 1);
-        assert_eq!(page_sizes(&doc).unwrap()[0], PageSize { width: 400.0, height: 300.0 });
+        assert_eq!(
+            page_sizes(&doc).unwrap()[0],
+            PageSize {
+                width: 400.0,
+                height: 300.0
+            }
+        );
 
         let mut bytes = Vec::new();
         doc.save_to(&mut bytes).unwrap();
@@ -583,7 +700,13 @@ mod tests {
 
     fn labels(items: &[(u32, &str)], position: LabelPosition) -> PageLabelOptions {
         PageLabelOptions {
-            items: items.iter().map(|(page, text)| PageLabel { page: *page, text: text.to_string() }).collect(),
+            items: items
+                .iter()
+                .map(|(page, text)| PageLabel {
+                    page: *page,
+                    text: text.to_string(),
+                })
+                .collect(),
             position,
             size: 12.0,
             font: StandardFont::Helvetica,
@@ -607,14 +730,25 @@ mod tests {
         let mut doc = multi_page_document(3);
         let pages = doc.get_pages();
         let before: Vec<Vec<u8>> = pages.values().map(|id| doc.get_page_content(*id)).collect();
-        page_labels(&mut doc, &labels(&[(2, "Pagina 2 di 3"), (3, "  ")], LabelPosition::BottomCenter)).unwrap();
+        page_labels(
+            &mut doc,
+            &labels(&[(2, "Pagina 2 di 3"), (3, "  ")], LabelPosition::BottomCenter),
+        )
+        .unwrap();
         let after: Vec<Vec<u8>> = pages.values().map(|id| doc.get_page_content(*id)).collect();
         assert_eq!(after[0], before[0]);
         assert_ne!(after[1], before[1]);
         assert_eq!(after[2], before[2]);
 
         assert!(page_labels(&mut doc, &labels(&[(9, "x")], LabelPosition::TopLeft)).is_err());
-        assert!(page_labels(&mut doc, &PageLabelOptions { size: 0.0, ..labels(&[(1, "x")], LabelPosition::TopLeft) }).is_err());
+        assert!(page_labels(
+            &mut doc,
+            &PageLabelOptions {
+                size: 0.0,
+                ..labels(&[(1, "x")], LabelPosition::TopLeft)
+            }
+        )
+        .is_err());
     }
 
     pub(super) fn red_image() -> Vec<u8> {
@@ -637,7 +771,11 @@ mod tests {
     fn one_image_object_for_every_page() {
         let mut doc = multi_page_document(3);
         let pixels = red_image();
-        let image = ImageAsset { pixels: &pixels, width: 4, height: 2 };
+        let image = ImageAsset {
+            pixels: &pixels,
+            width: 4,
+            height: 2,
+        };
         watermark_image(&mut doc, image, &image_options()).unwrap();
 
         let images = doc
@@ -654,10 +792,21 @@ mod tests {
     fn rejects_an_image_watermark_it_cannot_draw() {
         let mut doc = multi_page_document(1);
         let pixels = red_image();
-        let image = ImageAsset { pixels: &pixels, width: 4, height: 2 };
-        let too_big = ImageWatermarkOptions { size: WatermarkSize::Points(1.5), ..image_options() };
+        let image = ImageAsset {
+            pixels: &pixels,
+            width: 4,
+            height: 2,
+        };
+        let too_big = ImageWatermarkOptions {
+            size: WatermarkSize::Points(1.5),
+            ..image_options()
+        };
         assert!(watermark_image(&mut doc, image, &too_big).is_err());
-        let empty = ImageAsset { pixels: &[], width: 0, height: 0 };
+        let empty = ImageAsset {
+            pixels: &[],
+            width: 0,
+            height: 0,
+        };
         assert!(watermark_image(&mut doc, empty, &image_options()).is_err());
     }
 }
@@ -690,7 +839,15 @@ mod render_tests {
         }
         (count > 0).then(|| {
             let (w, h) = (width as f64, height as f64);
-            ([left as f64 / w, top as f64 / h, (right + 1) as f64 / w, (bottom + 1) as f64 / h], count)
+            (
+                [
+                    left as f64 / w,
+                    top as f64 / h,
+                    (right + 1) as f64 / w,
+                    (bottom + 1) as f64 / h,
+                ],
+                count,
+            )
         })
     }
 
@@ -717,35 +874,72 @@ mod render_tests {
         let (x, y) = centre(bounds);
         assert!((x - 0.5).abs() < 0.03 && (y - 0.5).abs() < 0.03, "{:?}", bounds);
         let width = bounds[2] - bounds[0];
-        assert!(width > 0.65 && width <= 0.81, "fit fills about 80% of the width: {:?}", bounds);
+        assert!(
+            width > 0.65 && width <= 0.81,
+            "fit fills about 80% of the width: {:?}",
+            bounds
+        );
     }
 
     #[test]
     fn on_the_diagonal_it_stays_inside_the_page() {
         let mut doc = multi_page_document(1);
-        watermark(&mut doc, &WatermarkOptions { angle: 45.0, ..options("BOZZA") }).unwrap();
+        watermark(
+            &mut doc,
+            &WatermarkOptions {
+                angle: 45.0,
+                ..options("BOZZA")
+            },
+        )
+        .unwrap();
 
         let (bounds, _) = bounds(&render(&mut doc, 1), red).unwrap();
-        assert!(bounds[0] > 0.05 && bounds[1] > 0.05 && bounds[2] < 0.95 && bounds[3] < 0.95, "{:?}", bounds);
+        assert!(
+            bounds[0] > 0.05 && bounds[1] > 0.05 && bounds[2] < 0.95 && bounds[3] < 0.95,
+            "{:?}",
+            bounds
+        );
         // Rising: taller than a horizontal line of text would be.
         assert!(bounds[3] - bounds[1] > 0.3, "{:?}", bounds);
     }
 
     #[test]
     fn at_the_top_and_at_the_bottom() {
-        for (position, inside) in [(WatermarkPosition::Top, 0.0..0.25), (WatermarkPosition::Bottom, 0.75..1.0)] {
+        for (position, inside) in [
+            (WatermarkPosition::Top, 0.0..0.25),
+            (WatermarkPosition::Bottom, 0.75..1.0),
+        ] {
             let mut doc = multi_page_document(1);
-            watermark(&mut doc, &WatermarkOptions { position, size: WatermarkSize::Points(40.0), ..options("BOZZA") })
-                .unwrap();
+            watermark(
+                &mut doc,
+                &WatermarkOptions {
+                    position,
+                    size: WatermarkSize::Points(40.0),
+                    ..options("BOZZA")
+                },
+            )
+            .unwrap();
             let (bounds, _) = bounds(&render(&mut doc, 1), red).unwrap();
-            assert!(inside.contains(&bounds[1]) && inside.contains(&bounds[3]), "{:?}: {:?}", position, bounds);
+            assert!(
+                inside.contains(&bounds[1]) && inside.contains(&bounds[3]),
+                "{:?}: {:?}",
+                position,
+                bounds
+            );
         }
     }
 
     #[test]
     fn see_through_with_a_low_opacity() {
         let mut doc = multi_page_document(1);
-        watermark(&mut doc, &WatermarkOptions { opacity: 0.3, ..options("BOZZA") }).unwrap();
+        watermark(
+            &mut doc,
+            &WatermarkOptions {
+                opacity: 0.3,
+                ..options("BOZZA")
+            },
+        )
+        .unwrap();
         let png = render(&mut doc, 1);
 
         assert!(bounds(&png, red).is_none(), "no full red at 30%");
@@ -760,10 +954,21 @@ mod render_tests {
         let page_id = doc.get_pages()[&1];
         // The whole page painted black, as a scan would cover it.
         let content_id = doc.add_object(Stream::new(dictionary! {}, b"0 0 0 rg 0 0 595 842 re f".to_vec()));
-        doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().set("Contents", content_id);
+        doc.get_object_mut(page_id)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Contents", content_id);
 
         let mut under = doc.clone();
-        watermark(&mut under, &WatermarkOptions { layer: Layer::Under, ..options("BOZZA") }).unwrap();
+        watermark(
+            &mut under,
+            &WatermarkOptions {
+                layer: Layer::Under,
+                ..options("BOZZA")
+            },
+        )
+        .unwrap();
         assert!(bounds(&render(&mut under, 1), red).is_none(), "hidden under the black");
 
         watermark(&mut doc, &options("BOZZA")).unwrap();
@@ -774,7 +979,11 @@ mod render_tests {
     fn upright_and_centred_on_a_turned_page() {
         let mut doc = multi_page_document(1);
         let page_id = doc.get_pages()[&1];
-        doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().set("Rotate", 90);
+        doc.get_object_mut(page_id)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Rotate", 90);
         watermark(&mut doc, &options("BOZZA")).unwrap();
 
         let (bounds, _) = bounds(&render(&mut doc, 1), red).unwrap();
@@ -804,10 +1013,17 @@ mod render_tests {
         let mut doc = multi_page_document(1);
         if turned {
             let page_id = doc.get_pages()[&1];
-            doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().set("Rotate", 90);
+            doc.get_object_mut(page_id)
+                .unwrap()
+                .as_dict_mut()
+                .unwrap()
+                .set("Rotate", 90);
         }
         let options = PageLabelOptions {
-            items: vec![PageLabel { page: 1, text: "Pagina 1 di 9".to_string() }],
+            items: vec![PageLabel {
+                page: 1,
+                text: "Pagina 1 di 9".to_string(),
+            }],
             position,
             size: 14.0,
             font: StandardFont::Helvetica,
@@ -824,10 +1040,18 @@ mod render_tests {
     fn labels_at_the_bottom_centre_and_the_top_right() {
         let b = labelled(LabelPosition::BottomCenter, false);
         let (x, _) = centre(b);
-        assert!((x - 0.5).abs() < 0.02 && b[3] < 1.0 - 36.0 / 842.0 + 0.005 && b[1] > 0.9, "{:?}", b);
+        assert!(
+            (x - 0.5).abs() < 0.02 && b[3] < 1.0 - 36.0 / 842.0 + 0.005 && b[1] > 0.9,
+            "{:?}",
+            b
+        );
 
         let b = labelled(LabelPosition::TopRight, false);
-        assert!(b[2] < 1.0 - 36.0 / 595.0 + 0.005 && b[2] > 0.85 && b[1] > 36.0 / 842.0 - 0.005 && b[3] < 0.1, "{:?}", b);
+        assert!(
+            b[2] < 1.0 - 36.0 / 595.0 + 0.005 && b[2] > 0.85 && b[1] > 36.0 / 842.0 - 0.005 && b[3] < 0.1,
+            "{:?}",
+            b
+        );
     }
 
     #[test]
@@ -843,10 +1067,18 @@ mod render_tests {
         if filled {
             let page_id = doc.get_pages()[&1];
             let content_id = doc.add_object(Stream::new(dictionary! {}, b"0 0 0 rg 0 0 595 842 re f".to_vec()));
-            doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().set("Contents", content_id);
+            doc.get_object_mut(page_id)
+                .unwrap()
+                .as_dict_mut()
+                .unwrap()
+                .set("Contents", content_id);
         }
         let pixels = super::tests::red_image();
-        let image = ImageAsset { pixels: &pixels, width: 4, height: 2 };
+        let image = ImageAsset {
+            pixels: &pixels,
+            width: 4,
+            height: 2,
+        };
         watermark_image(&mut doc, image, &options).unwrap();
         bounds(&render(&mut doc, 1), red)
     }
@@ -858,17 +1090,26 @@ mod render_tests {
         assert!((x - 0.5).abs() < 0.02 && (y - 0.5).abs() < 0.02, "{:?}", b);
         assert!((b[2] - b[0] - 0.8).abs() < 0.02, "fit: 80% of the width: {:?}", b);
 
-        let half = ImageWatermarkOptions { size: WatermarkSize::Points(0.5), ..super::tests::image_options() };
+        let half = ImageWatermarkOptions {
+            size: WatermarkSize::Points(0.5),
+            ..super::tests::image_options()
+        };
         let (b, _) = image_watermarked(half, false).unwrap();
         assert!((b[2] - b[0] - 0.5).abs() < 0.02, "half the width: {:?}", b);
     }
 
     #[test]
     fn an_image_see_through_and_under_the_content() {
-        let faint = ImageWatermarkOptions { opacity: 0.3, ..super::tests::image_options() };
+        let faint = ImageWatermarkOptions {
+            opacity: 0.3,
+            ..super::tests::image_options()
+        };
         assert!(image_watermarked(faint, false).is_none(), "no full red at 30%");
 
-        let under = ImageWatermarkOptions { layer: Layer::Under, ..super::tests::image_options() };
+        let under = ImageWatermarkOptions {
+            layer: Layer::Under,
+            ..super::tests::image_options()
+        };
         // hayro can leave a one-pixel seam of the image's anti-aliased edge
         // under the fill; anything wider would be the image showing.
         let shown = image_watermarked(under, true);

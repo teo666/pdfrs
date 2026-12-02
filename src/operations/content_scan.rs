@@ -14,7 +14,7 @@
 
 use std::ops::Range;
 
-use lopdf::{Document, ObjectId, Stream, dictionary};
+use lopdf::{dictionary, Document, ObjectId, Stream};
 
 use crate::error::Result;
 
@@ -59,7 +59,10 @@ fn is_whitespace(byte: u8) -> bool {
 }
 
 fn is_delimiter(byte: u8) -> bool {
-    matches!(byte, b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%')
+    matches!(
+        byte,
+        b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
+    )
 }
 
 fn is_regular(byte: u8) -> bool {
@@ -146,7 +149,11 @@ impl<'a> Scanner<'a> {
                 }
                 let word = &self.bytes[start..self.pos];
                 match std::str::from_utf8(word).ok().and_then(|text| text.parse::<f64>().ok()) {
-                    Some(number) if word.iter().all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.')) => {
+                    Some(number)
+                        if word
+                            .iter()
+                            .all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.')) =>
+                    {
                         Token::Operand(Operand::Number(number))
                     }
                     _ => Token::Word(word.to_vec()),
@@ -221,7 +228,10 @@ impl<'a> Scanner<'a> {
             self.pos += 1;
         }
         let begin = self.pos;
-        let image = InlineImage { entries, data: begin..begin };
+        let image = InlineImage {
+            entries,
+            data: begin..begin,
+        };
 
         let declared = image.get(&["L", "Length"]).and_then(|value| match value {
             Operand::Number(n) if *n >= 0.0 => Some(*n as usize),
@@ -234,7 +244,11 @@ impl<'a> Scanner<'a> {
                 while probe < self.bytes.len() && is_whitespace(self.bytes[probe]) {
                     probe += 1;
                 }
-                if self.bytes[probe..].starts_with(b"EI") { Some((after, probe + 2)) } else { None }
+                if self.bytes[probe..].starts_with(b"EI") {
+                    Some((after, probe + 2))
+                } else {
+                    None
+                }
             }
             _ => None,
         }
@@ -243,11 +257,17 @@ impl<'a> Scanner<'a> {
         match end {
             Some((data_end, after_ei)) => {
                 self.pos = after_ei;
-                InlineImage { data: begin..data_end, ..image }
+                InlineImage {
+                    data: begin..data_end,
+                    ..image
+                }
             }
             None => {
                 self.pos = self.bytes.len();
-                InlineImage { data: begin..self.bytes.len(), ..image }
+                InlineImage {
+                    data: begin..self.bytes.len(),
+                    ..image
+                }
             }
         }
     }
@@ -399,7 +419,10 @@ mod tests {
     #[test]
     fn skips_dictionaries_given_as_operands() {
         let ops = scan(b"/OC <</MCID 3 /Alt (a >> b)>> BDC /Im1 Do EMC");
-        assert_eq!(ops.iter().map(|op| op.operator.as_str()).collect::<Vec<_>>(), vec!["BDC", "Do", "EMC"]);
+        assert_eq!(
+            ops.iter().map(|op| op.operator.as_str()).collect::<Vec<_>>(),
+            vec!["BDC", "Do", "EMC"]
+        );
     }
 
     #[test]

@@ -136,7 +136,10 @@ fn deref<'a>(doc: &'a Document, object: &'a Object) -> &'a Object {
 }
 
 fn dict_in<'a>(doc: &'a Document, dict: &'a Dictionary, key: &[u8]) -> Option<&'a Dictionary> {
-    dict.get(key).ok().map(|object| deref(doc, object)).and_then(|object| object.as_dict().ok())
+    dict.get(key)
+        .ok()
+        .map(|object| deref(doc, object))
+        .and_then(|object| object.as_dict().ok())
 }
 
 /// The id of the XObject a resource name stands for.
@@ -146,7 +149,10 @@ fn xobject_id(doc: &Document, resources: Option<&Dictionary>, name: &[u8]) -> Op
 }
 
 fn name_of(object: &Object) -> Option<String> {
-    object.as_name().ok().map(|name| String::from_utf8_lossy(name).into_owned())
+    object
+        .as_name()
+        .ok()
+        .map(|name| String::from_utf8_lossy(name).into_owned())
 }
 
 /// The matrix of a `cm`, if its six operands are numbers.
@@ -216,9 +222,15 @@ fn walk(
                 }
             }
             "Do" => {
-                let Some(Operand::Name(name)) = op.operands.first() else { continue };
-                let Some(id) = xobject_id(doc, resources, name) else { continue };
-                let Ok(stream) = doc.get_object(id).and_then(Object::as_stream) else { continue };
+                let Some(Operand::Name(name)) = op.operands.first() else {
+                    continue;
+                };
+                let Some(id) = xobject_id(doc, resources, name) else {
+                    continue;
+                };
+                let Ok(stream) = doc.get_object(id).and_then(Object::as_stream) else {
+                    continue;
+                };
                 match stream.dict.get(b"Subtype").ok().and_then(|s| s.as_name().ok()) {
                     Some(b"Image") => {
                         found(Draw {
@@ -277,9 +289,17 @@ fn page_draws(doc: &Document, page: u32, page_id: ObjectId) -> Vec<Draw> {
     let content = doc.get_page_content(page_id);
     let resources = page_resources(doc, page_id);
     let mut draws = Vec::new();
-    walk(doc, &content, resources.as_ref(), IDENTITY, Source::Page(page), 0, false, &mut Vec::new(), &mut |draw| {
-        draws.push(draw)
-    });
+    walk(
+        doc,
+        &content,
+        resources.as_ref(),
+        IDENTITY,
+        Source::Page(page),
+        0,
+        false,
+        &mut Vec::new(),
+        &mut |draw| draws.push(draw),
+    );
     draws
 }
 
@@ -296,7 +316,13 @@ impl Display {
     fn of(doc: &Document, page_id: ObjectId, page: u32) -> Result<Display> {
         // Like the previews: the CropBox, where it lies within the MediaBox.
         let (left, bottom, width, height) = get_visible_box(doc, page_id, page)?;
-        Ok(Display { left, bottom, width, height, rotation: get_page_rotation(doc, page_id) })
+        Ok(Display {
+            left,
+            bottom,
+            width,
+            height,
+            rotation: get_page_rotation(doc, page_id),
+        })
     }
 
     /// The size of the page shown, in points (the visible box, its sides
@@ -361,7 +387,11 @@ fn image_info(doc: &Document, draw: &Draw) -> Option<ImageInfo> {
             let stream = doc.get_object(*id).and_then(Object::as_stream).ok()?;
             let dict = &stream.dict;
             let int = |key: &[u8]| dict.get(key).ok().and_then(|o| deref(doc, o).as_i64().ok());
-            let is_mask = dict.get(b"ImageMask").ok().and_then(|o| o.as_bool().ok()).unwrap_or(false);
+            let is_mask = dict
+                .get(b"ImageMask")
+                .ok()
+                .and_then(|o| o.as_bool().ok())
+                .unwrap_or(false);
             Some(ImageInfo {
                 key,
                 width: int(b"Width").unwrap_or(0),
@@ -435,8 +465,14 @@ pub fn list(doc: &Document) -> Result<ImagesReport> {
             });
             let xs = corners.map(|c| c[0]);
             let ys = corners.map(|c| c[1]);
-            let (min_x, max_x) = (xs.iter().cloned().fold(f64::MAX, f64::min), xs.iter().cloned().fold(f64::MIN, f64::max));
-            let (min_y, max_y) = (ys.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MIN, f64::max));
+            let (min_x, max_x) = (
+                xs.iter().cloned().fold(f64::MAX, f64::min),
+                xs.iter().cloned().fold(f64::MIN, f64::max),
+            );
+            let (min_y, max_y) = (
+                ys.iter().cloned().fold(f64::MAX, f64::min),
+                ys.iter().cloned().fold(f64::MIN, f64::max),
+            );
             // The top edge's angle, measured in points: fractions of a page
             // that isn't square would skew it.
             let (shown_w, shown_h) = display.shown_size();
@@ -521,7 +557,9 @@ pub fn remove(doc: &mut Document, placements: &[String]) -> Result<()> {
         }
     }
     if let Some(missing) = wanted.iter().find(|id| !found.contains(**id)) {
-        return Err(PdfrsError::InvalidArgument(format!("nessuna immagine disegnata in {missing}")));
+        return Err(PdfrsError::InvalidArgument(format!(
+            "nessuna immagine disegnata in {missing}"
+        )));
     }
 
     for (source, ranges) in cuts {
@@ -589,7 +627,11 @@ fn invert(matrix: [f64; 6]) -> Option<[f64; 6]> {
 fn pdf_number(value: f64) -> String {
     let text = format!("{:.6}", if value.abs() < 5e-7 { 0.0 } else { value });
     let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text == "-0" { "0".to_string() } else { text.to_string() }
+    if text == "-0" {
+        "0".to_string()
+    } else {
+        text.to_string()
+    }
 }
 
 /// Moves and resizes the images drawn at the given placements: each one's
@@ -609,7 +651,10 @@ pub fn move_images(doc: &mut Document, moves: &[ImageMove]) -> Result<()> {
     for m in moves {
         let values = [m.x, m.y, m.width, m.height, m.rotation];
         if values.iter().any(|v| !v.is_finite()) || m.width <= 0.0 || m.height <= 0.0 {
-            return Err(PdfrsError::InvalidArgument(format!("riquadro non valido per l'immagine {}", m.id)));
+            return Err(PdfrsError::InvalidArgument(format!(
+                "riquadro non valido per l'immagine {}",
+                m.id
+            )));
         }
     }
     let wanted: HashMap<&str, &ImageMove> = moves.iter().map(|m| (m.id.as_str(), m)).collect();
@@ -624,7 +669,9 @@ pub fn move_images(doc: &mut Document, moves: &[ImageMove]) -> Result<()> {
         let display = Display::of(doc, page_id, page)?;
         for draw in page_draws(doc, page, page_id) {
             let id = draw.placement_id();
-            let Some(target) = wanted.get(id.as_str()) else { continue };
+            let Some(target) = wanted.get(id.as_str()) else {
+                continue;
+            };
             if !found.insert(id.clone()) {
                 continue;
             }
@@ -637,7 +684,9 @@ pub fn move_images(doc: &mut Document, moves: &[ImageMove]) -> Result<()> {
                 )));
             }
             if placement.width <= 1e-9 || placement.height <= 1e-9 {
-                return Err(PdfrsError::InvalidArgument(format!("l'immagine {id} non ha dimensioni da cui partire")));
+                return Err(PdfrsError::InvalidArgument(format!(
+                    "l'immagine {id} non ha dimensioni da cui partire"
+                )));
             }
 
             // User space -> fractions of the page shown, from three points.
@@ -656,12 +705,22 @@ pub fn move_images(doc: &mut Document, moves: &[ImageMove]) -> Result<()> {
                 .ok_or_else(|| PdfrsError::InvalidArgument(format!("la pagina {page} ha una misura nulla")))?;
             // The old box onto the new one, in that frame.
             let (sx, sy) = (target.width / placement.width, target.height / placement.height);
-            let mut boxes = [sx, 0.0, 0.0, sy, target.x - placement.x * sx, target.y - placement.y * sy];
+            let mut boxes = [
+                sx,
+                0.0,
+                0.0,
+                sy,
+                target.x - placement.x * sx,
+                target.y - placement.y * sy,
+            ];
             if target.rotation != 0.0 {
                 // The turn, about the new box's centre, done in points (on a
                 // page that isn't square, fractions would skew it).
                 let (w, h) = display.shown_size();
-                let (cx, cy) = ((target.x + target.width / 2.0) * w, (target.y + target.height / 2.0) * h);
+                let (cx, cy) = (
+                    (target.x + target.width / 2.0) * w,
+                    (target.y + target.height / 2.0) * h,
+                );
                 let (sin, cos) = target.rotation.to_radians().sin_cos();
                 // Clockwise with y growing downwards.
                 let turn = [cos, sin, -sin, cos, cx - cx * cos + cy * sin, cy - cx * sin - cy * cos];
@@ -671,8 +730,9 @@ pub fn move_images(doc: &mut Document, moves: &[ImageMove]) -> Result<()> {
             }
             // The same, in user space; then as a `cm` put in front of the draw's own transform.
             let user = multiply_matrix(multiply_matrix(to_display, boxes), from_display);
-            let undo = invert(draw.matrix)
-                .ok_or_else(|| PdfrsError::InvalidArgument(format!("l'immagine {id} ha una trasformazione degenere")))?;
+            let undo = invert(draw.matrix).ok_or_else(|| {
+                PdfrsError::InvalidArgument(format!("l'immagine {id} ha una trasformazione degenere"))
+            })?;
             let delta = multiply_matrix(multiply_matrix(draw.matrix, user), undo);
 
             let numbers: Vec<String> = delta.iter().map(|v| pdf_number(*v)).collect();
@@ -690,7 +750,9 @@ pub fn move_images(doc: &mut Document, moves: &[ImageMove]) -> Result<()> {
         }
     }
     if let Some(missing) = wanted.keys().find(|id| !found.contains(**id)) {
-        return Err(PdfrsError::InvalidArgument(format!("nessuna immagine disegnata in {missing}")));
+        return Err(PdfrsError::InvalidArgument(format!(
+            "nessuna immagine disegnata in {missing}"
+        )));
     }
 
     for (source, list) in edits {
@@ -718,7 +780,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::operations::stamp::{self, Annotation, AnnotationKind, ImageAsset};
     use crate::operations::test_support::multi_page_document;
-    use lopdf::{Stream, dictionary};
+    use lopdf::{dictionary, Stream};
 
     /// An RGB image object (2x2, red), with a mask when asked.
     pub(crate) fn add_image(doc: &mut Document, masked: bool) -> ObjectId {
@@ -747,7 +809,11 @@ pub(crate) mod tests {
         for (name, id) in xobjects {
             xobject.set(*name, *id);
         }
-        doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().set("Resources", dictionary! { "XObject" => xobject });
+        doc.get_object_mut(page_id)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Resources", dictionary! { "XObject" => xobject });
         content_scan::set_page_content(doc, page_id, content.as_bytes().to_vec()).unwrap();
     }
 
@@ -772,8 +838,16 @@ pub(crate) mod tests {
         let placement = &report.placements[0];
         assert_eq!(placement.id, "p1#0");
         assert_eq!(placement.image, info.key);
-        assert!(close(placement.x, 0.1) && close(placement.width, 0.2), "{:?}", placement);
-        assert!(close(placement.y, 0.1) && close(placement.height, 0.1), "{:?}", placement);
+        assert!(
+            close(placement.x, 0.1) && close(placement.width, 0.2),
+            "{:?}",
+            placement
+        );
+        assert!(
+            close(placement.y, 0.1) && close(placement.height, 0.1),
+            "{:?}",
+            placement
+        );
         // Top-left corner first.
         assert!(close(placement.corners[0][0], 0.1) && close(placement.corners[0][1], 0.1));
     }
@@ -806,7 +880,11 @@ pub(crate) mod tests {
         // The Form's image: its 50 x 50 under the Form matrix (x + 100) and the page's 10x.
         let in_form = on_page_1[1];
         assert_eq!(in_form.id, format!("f{}_{}#0", form.0, form.1));
-        assert!(close(in_form.x, 1000.0 / 595.0) && close(in_form.width, 500.0 / 595.0), "{:?}", in_form);
+        assert!(
+            close(in_form.x, 1000.0 / 595.0) && close(in_form.width, 500.0 / 595.0),
+            "{:?}",
+            in_form
+        );
         assert_eq!(in_form.shared_pages, vec![2]);
     }
 
@@ -814,9 +892,17 @@ pub(crate) mod tests {
     fn agrees_with_where_a_stamp_puts_an_image_on_a_turned_page() {
         let mut doc = multi_page_document(1);
         let page_id = doc.get_pages()[&1];
-        doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().set("Rotate", 90);
+        doc.get_object_mut(page_id)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Rotate", 90);
         let pixels = [255u8, 0, 0, 255].repeat(4);
-        let asset = ImageAsset { pixels: &pixels, width: 2, height: 2 };
+        let asset = ImageAsset {
+            pixels: &pixels,
+            width: 2,
+            height: 2,
+        };
         let annotation = Annotation {
             page: 1,
             x: 0.2,
@@ -842,17 +928,30 @@ pub(crate) mod tests {
         draw_on(&mut doc, 1, &[("Im0", image)], "100 0 0 100 100 100 cm /Im0 Do");
         let page_id = doc.get_pages()[&1];
         let crop = vec![100.into(), 100.into(), 300.into(), 300.into()];
-        doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().set("CropBox", crop);
+        doc.get_object_mut(page_id)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("CropBox", crop);
 
         let placement = &list(&doc).unwrap().placements[0];
-        assert!(close(placement.x, 0.0) && close(placement.y, 0.5) && close(placement.width, 0.5), "{:?}", placement);
+        assert!(
+            close(placement.x, 0.0) && close(placement.y, 0.5) && close(placement.width, 0.5),
+            "{:?}",
+            placement
+        );
     }
 
     #[test]
     fn removes_one_draw_and_keeps_an_image_still_drawn_elsewhere() {
         let mut doc = multi_page_document(2);
         let image = add_image(&mut doc, false);
-        draw_on(&mut doc, 1, &[("Im0", image)], "q 10 0 0 10 0 0 cm /Im0 Do Q q 10 0 0 10 50 0 cm /Im0 Do Q");
+        draw_on(
+            &mut doc,
+            1,
+            &[("Im0", image)],
+            "q 10 0 0 10 0 0 cm /Im0 Do Q q 10 0 0 10 50 0 cm /Im0 Do Q",
+        );
         draw_on(&mut doc, 2, &[("Im0", image)], "/Im0 Do");
 
         remove(&mut doc, &["p1#1".to_string()]).unwrap();
@@ -881,7 +980,11 @@ pub(crate) mod tests {
         assert!(list(&doc).unwrap().images.is_empty());
         assert!(doc.get_object(image).is_err(), "the image object is gone");
         let has_image_stream = doc.objects.values().any(|o| {
-            o.as_stream().ok().and_then(|s| s.dict.get(b"Subtype").ok()).and_then(|s| s.as_name().ok()) == Some(b"Image")
+            o.as_stream()
+                .ok()
+                .and_then(|s| s.dict.get(b"Subtype").ok())
+                .and_then(|s| s.as_name().ok())
+                == Some(b"Image")
         });
         assert!(!has_image_stream, "its mask too");
         assert!(size(&mut doc) < before);
@@ -894,7 +997,12 @@ pub(crate) mod tests {
         draw_on(&mut doc, 1, &[("Im0", image)], "/Im0 Do");
         let pages = doc.get_pages();
         let shared = doc.get_page_contents(pages[&1])[0];
-        let resources = doc.get_dictionary(pages[&1]).unwrap().get(b"Resources").unwrap().clone();
+        let resources = doc
+            .get_dictionary(pages[&1])
+            .unwrap()
+            .get(b"Resources")
+            .unwrap()
+            .clone();
         let second = doc.get_object_mut(pages[&2]).unwrap().as_dict_mut().unwrap();
         second.set("Contents", shared);
         second.set("Resources", resources);
@@ -919,7 +1027,11 @@ pub(crate) mod tests {
         let page_id = doc.get_pages()[&1];
         let content = String::from_utf8(doc.get_page_content(page_id)).unwrap();
         assert_eq!(content.trim_end(), format!("{before} {after}"));
-        assert_eq!(list(&doc).unwrap().placements[0].id, "p1#0", "the XObject is now the first draw");
+        assert_eq!(
+            list(&doc).unwrap().placements[0].id,
+            "p1#0",
+            "the XObject is now the first draw"
+        );
     }
 
     #[test]
@@ -958,11 +1070,23 @@ mod move_tests {
     }
 
     fn placed(doc: &Document, id: &str) -> Placement {
-        list(doc).unwrap().placements.into_iter().find(|p| p.id == id).expect("still listed, same id")
+        list(doc)
+            .unwrap()
+            .placements
+            .into_iter()
+            .find(|p| p.id == id)
+            .expect("still listed, same id")
     }
 
     fn to(id: &str, x: f64, y: f64, width: f64, height: f64) -> ImageMove {
-        ImageMove { id: id.to_string(), x, y, width, height, rotation: 0.0 }
+        ImageMove {
+            id: id.to_string(),
+            x,
+            y,
+            width,
+            height,
+            rotation: 0.0,
+        }
     }
 
     fn assert_box(p: &Placement, x: f64, y: f64, width: f64, height: f64) {
@@ -1007,7 +1131,11 @@ mod move_tests {
                 _ => page.set("CropBox", vec![20.into(), 300.into(), 500.into(), 800.into()]),
             }
             let before = placed(&doc, "p1#0");
-            move_images(&mut doc, &[to("p1#0", 0.4, 0.3, before.width * 1.5, before.height * 1.5)]).unwrap();
+            move_images(
+                &mut doc,
+                &[to("p1#0", 0.4, 0.3, before.width * 1.5, before.height * 1.5)],
+            )
+            .unwrap();
             let after = placed(&doc, "p1#0");
             assert_box(&after, 0.4, 0.3, before.width * 1.5, before.height * 1.5);
         }
@@ -1033,10 +1161,11 @@ mod move_tests {
 
         // Drawn by page 2 too: moving it there would move it here as well.
         let page_two = doc.get_pages()[&2];
-        doc.get_object_mut(page_two).unwrap().as_dict_mut().unwrap().set(
-            "Resources",
-            dictionary! { "XObject" => dictionary! { "Fm0" => form } },
-        );
+        doc.get_object_mut(page_two)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Resources", dictionary! { "XObject" => dictionary! { "Fm0" => form } });
         content_scan::set_page_content(&mut doc, page_two, b"/Fm0 Do".to_vec()).unwrap();
         let err = move_images(&mut doc, &[to(&id, 0.0, 0.0, 0.2, 0.1)]).unwrap_err();
         assert!(err.to_string().contains("Form"), "{}", err);
@@ -1047,8 +1176,21 @@ mod move_tests {
         let mut doc = page_with_image();
         let image = add_image(&mut doc, false);
         let page_id = doc.get_pages()[&1];
-        let resources = doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().get_mut(b"Resources").unwrap();
-        resources.as_dict_mut().unwrap().get_mut(b"XObject").unwrap().as_dict_mut().unwrap().set("Im1", image);
+        let resources = doc
+            .get_object_mut(page_id)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .get_mut(b"Resources")
+            .unwrap();
+        resources
+            .as_dict_mut()
+            .unwrap()
+            .get_mut(b"XObject")
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Im1", image);
         let content = [doc.get_page_content(page_id), b" q 10 0 0 10 0 0 cm /Im1 Do Q".to_vec()].concat();
         content_scan::set_page_content(&mut doc, page_id, content).unwrap();
 
@@ -1063,7 +1205,12 @@ mod move_tests {
     fn tells_a_clipped_image() {
         let mut doc = multi_page_document(1);
         let image = add_image(&mut doc, false);
-        draw_on(&mut doc, 1, &[("Im0", image)], "q 0 0 100 100 re W n q 50 0 0 50 0 0 cm /Im0 Do Q Q q 50 0 0 50 200 200 cm /Im0 Do Q");
+        draw_on(
+            &mut doc,
+            1,
+            &[("Im0", image)],
+            "q 0 0 100 100 re W n q 50 0 0 50 0 0 cm /Im0 Do Q Q q 50 0 0 50 200 200 cm /Im0 Do Q",
+        );
         let report = list(&doc).unwrap();
         assert!(report.placements[0].clipped);
         assert!(!report.placements[1].clipped, "the clip ended with its Q");
@@ -1080,7 +1227,10 @@ mod move_tests {
     }
 
     fn turned(id: &str, p: &Placement, degrees: f64) -> ImageMove {
-        ImageMove { rotation: degrees, ..to(id, p.x, p.y, p.width, p.height) }
+        ImageMove {
+            rotation: degrees,
+            ..to(id, p.x, p.y, p.width, p.height)
+        }
     }
 
     #[test]
@@ -1088,7 +1238,12 @@ mod move_tests {
         let mut doc = multi_page_document(1);
         let image = add_image(&mut doc, false);
         // Upright; turned a quarter clockwise as shown (counter-clockwise in PDF space, y up).
-        draw_on(&mut doc, 1, &[("Im0", image)], "q 100 0 0 50 100 600 cm /Im0 Do Q q 0 -100 50 0 300 600 cm /Im0 Do Q");
+        draw_on(
+            &mut doc,
+            1,
+            &[("Im0", image)],
+            "q 100 0 0 50 100 600 cm /Im0 Do Q q 0 -100 50 0 300 600 cm /Im0 Do Q",
+        );
         let report = list(&doc).unwrap();
         assert!(close(report.placements[0].rotation, 0.0), "{:?}", report.placements[0]);
         assert!(close(report.placements[1].rotation, 90.0), "{:?}", report.placements[1]);
@@ -1105,7 +1260,11 @@ mod move_tests {
         // The same centre; its sides swapped, in points (119 x 84.2 on 595 x 842).
         assert!(close(after.x + after.width / 2.0, before.x + before.width / 2.0));
         assert!(close(after.y + after.height / 2.0, before.y + before.height / 2.0));
-        assert!(close(after.width * 595.0, 84.2) && close(after.height * 842.0, 119.0), "{:?}", after);
+        assert!(
+            close(after.width * 595.0, 84.2) && close(after.height * 842.0, 119.0),
+            "{:?}",
+            after
+        );
 
         // Turned back: where it started.
         move_images(&mut doc, &[turned("p1#0", &after, -90.0)]).unwrap();
@@ -1127,9 +1286,23 @@ mod move_tests {
             let before = placed(&doc, "p1#0");
             move_images(&mut doc, &[turned("p1#0", &before, 30.0)]).unwrap();
             let after = placed(&doc, "p1#0");
-            assert!(close(after.rotation, before.rotation + 30.0), "{}: {:?} -> {:?}", edit, before, after);
-            assert!(close(after.x + after.width / 2.0, before.x + before.width / 2.0), "{}", edit);
-            assert!(close(after.y + after.height / 2.0, before.y + before.height / 2.0), "{}", edit);
+            assert!(
+                close(after.rotation, before.rotation + 30.0),
+                "{}: {:?} -> {:?}",
+                edit,
+                before,
+                after
+            );
+            assert!(
+                close(after.x + after.width / 2.0, before.x + before.width / 2.0),
+                "{}",
+                edit
+            );
+            assert!(
+                close(after.y + after.height / 2.0, before.y + before.height / 2.0),
+                "{}",
+                edit
+            );
         }
     }
 
@@ -1171,7 +1344,12 @@ mod move_render_tests {
         }
         assert!(right > 0, "the image should show");
         let (w, h) = (w as f64, h as f64);
-        [left as f64 / w, top as f64 / h, (right + 1) as f64 / w, (bottom + 1) as f64 / h]
+        [
+            left as f64 / w,
+            top as f64 / h,
+            (right + 1) as f64 / w,
+            (bottom + 1) as f64 / h,
+        ]
     }
 
     #[test]
@@ -1179,15 +1357,42 @@ mod move_render_tests {
         let mut doc = multi_page_document(1);
         let image = add_image(&mut doc, false);
         // 238 x 84.2 points, centred at (0.5, 0.5) of the page.
-        draw_on(&mut doc, 1, &[("Im0", image)], "q 238 0 0 84.2 178.5 378.9 cm /Im0 Do Q");
+        draw_on(
+            &mut doc,
+            1,
+            &[("Im0", image)],
+            "q 238 0 0 84.2 178.5 378.9 cm /Im0 Do Q",
+        );
         let before = list(&doc).unwrap().placements.remove(0);
-        move_images(&mut doc, &[ImageMove { rotation: 90.0, ..ImageMove { id: before.id.clone(), x: before.x, y: before.y, width: before.width, height: before.height, rotation: 0.0 } }]).unwrap();
+        move_images(
+            &mut doc,
+            &[ImageMove {
+                rotation: 90.0,
+                ..ImageMove {
+                    id: before.id.clone(),
+                    x: before.x,
+                    y: before.y,
+                    width: before.width,
+                    height: before.height,
+                    rotation: 0.0,
+                }
+            }],
+        )
+        .unwrap();
 
         // Standing up now: as wide as it was tall, centred where it was.
         let [left, top, right, bottom] = red_box(&mut doc);
         let near = |a: f64, b: f64| (a - b).abs() < 0.01;
-        assert!(near((left + right) / 2.0, 0.5) && near((top + bottom) / 2.0, 0.5), "{:?}", [left, top, right, bottom]);
-        assert!(near(right - left, 84.2 / 595.0) && near(bottom - top, 238.0 / 842.0), "{:?}", [left, top, right, bottom]);
+        assert!(
+            near((left + right) / 2.0, 0.5) && near((top + bottom) / 2.0, 0.5),
+            "{:?}",
+            [left, top, right, bottom]
+        );
+        assert!(
+            near(right - left, 84.2 / 595.0) && near(bottom - top, 238.0 / 842.0),
+            "{:?}",
+            [left, top, right, bottom]
+        );
     }
 
     #[test]
@@ -1195,10 +1400,25 @@ mod move_render_tests {
         let mut doc = multi_page_document(1);
         let image = add_image(&mut doc, false);
         draw_on(&mut doc, 1, &[("Im0", image)], "q 119 0 0 84.2 59.5 673.6 cm /Im0 Do Q");
-        move_images(&mut doc, &[ImageMove { id: "p1#0".to_string(), x: 0.5, y: 0.7, width: 0.4, height: 0.2, rotation: 0.0 }]).unwrap();
+        move_images(
+            &mut doc,
+            &[ImageMove {
+                id: "p1#0".to_string(),
+                x: 0.5,
+                y: 0.7,
+                width: 0.4,
+                height: 0.2,
+                rotation: 0.0,
+            }],
+        )
+        .unwrap();
 
         let [left, top, right, bottom] = red_box(&mut doc);
         let near = |a: f64, b: f64| (a - b).abs() < 0.01;
-        assert!(near(left, 0.5) && near(top, 0.7) && near(right, 0.9) && near(bottom, 0.9), "{:?}", [left, top, right, bottom]);
+        assert!(
+            near(left, 0.5) && near(top, 0.7) && near(right, 0.9) && near(bottom, 0.9),
+            "{:?}",
+            [left, top, right, bottom]
+        );
     }
 }

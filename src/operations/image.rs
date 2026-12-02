@@ -105,8 +105,12 @@ pub fn image_to_pdf(bytes: &[u8], options: ImagePageOptions) -> Result<Vec<u8>> 
     } else {
         options.margin.max(0.0).min(page_width.min(page_height) * 0.25)
     };
-    let (draw_width, draw_height) =
-        fitted_size(image_width, image_height, page_width - 2.0 * margin, page_height - 2.0 * margin);
+    let (draw_width, draw_height) = fitted_size(
+        image_width,
+        image_height,
+        page_width - 2.0 * margin,
+        page_height - 2.0 * margin,
+    );
     let tx = (page_width - draw_width) / 2.0;
     let ty = (page_height - draw_height) / 2.0;
 
@@ -115,7 +119,14 @@ pub fn image_to_pdf(bytes: &[u8], options: ImagePageOptions) -> Result<Vec<u8>> 
             lopdf::content::Operation::new("q", vec![]),
             lopdf::content::Operation::new(
                 "cm",
-                vec![draw_width.into(), 0.0.into(), 0.0.into(), draw_height.into(), tx.into(), ty.into()],
+                vec![
+                    draw_width.into(),
+                    0.0.into(),
+                    0.0.into(),
+                    draw_height.into(),
+                    tx.into(),
+                    ty.into(),
+                ],
             ),
             lopdf::content::Operation::new("Do", vec!["Im0".into()]),
             lopdf::content::Operation::new("Q", vec![]),
@@ -123,7 +134,9 @@ pub fn image_to_pdf(bytes: &[u8], options: ImagePageOptions) -> Result<Vec<u8>> 
     };
     let content_id = doc.add_object(lopdf::Stream::new(
         dictionary! {},
-        content.encode().map_err(|err| PdfrsError::InvalidArgument(err.to_string()))?,
+        content
+            .encode()
+            .map_err(|err| PdfrsError::InvalidArgument(err.to_string()))?,
     ));
 
     let page_id = doc.add_object(dictionary! {
@@ -205,7 +218,15 @@ pub(crate) mod tests {
 
         let doc = Document::load_mem(&pdf).unwrap();
         let (_, page_id) = doc.get_pages().into_iter().next().unwrap();
-        let media_box = doc.get_object(page_id).unwrap().as_dict().unwrap().get(b"MediaBox").unwrap().as_array().unwrap();
+        let media_box = doc
+            .get_object(page_id)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"MediaBox")
+            .unwrap()
+            .as_array()
+            .unwrap();
         let width = media_box[2].as_float().unwrap();
         let height = media_box[3].as_float().unwrap();
 
@@ -217,13 +238,25 @@ pub(crate) mod tests {
         let jpeg = sample_jpeg(400, 100); // wide -> landscape
         let pdf = image_to_pdf(
             &jpeg,
-            ImagePageOptions { page_size: PageSize::A4, orientation: Orientation::Auto, margin: 0.0 },
+            ImagePageOptions {
+                page_size: PageSize::A4,
+                orientation: Orientation::Auto,
+                margin: 0.0,
+            },
         )
         .unwrap();
 
         let doc = Document::load_mem(&pdf).unwrap();
         let (_, page_id) = doc.get_pages().into_iter().next().unwrap();
-        let media_box = doc.get_object(page_id).unwrap().as_dict().unwrap().get(b"MediaBox").unwrap().as_array().unwrap();
+        let media_box = doc
+            .get_object(page_id)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"MediaBox")
+            .unwrap()
+            .as_array()
+            .unwrap();
         let width = media_box[2].as_float().unwrap();
         let height = media_box[3].as_float().unwrap();
 
@@ -243,7 +276,11 @@ pub(crate) mod tests {
     #[test]
     fn keeps_a_margin_around_the_image_on_an_a4_page() {
         let jpeg = sample_jpeg(100, 400); // tall: portrait page, the height decides
-        let options = ImagePageOptions { page_size: PageSize::A4, orientation: Orientation::Auto, margin: 28.35 };
+        let options = ImagePageOptions {
+            page_size: PageSize::A4,
+            orientation: Orientation::Auto,
+            margin: 28.35,
+        };
         let (width, height, x, y) = drawn(&image_to_pdf(&jpeg, options).unwrap());
         assert!((height - (A4_HEIGHT - 2.0 * 28.35)).abs() < 0.01, "{}", height);
         assert!((y - 28.35).abs() < 0.01, "{}", y);
@@ -251,7 +288,10 @@ pub(crate) mod tests {
         assert!((x - (A4_WIDTH - width) / 2.0).abs() < 0.01, "centred");
 
         // A native page has no margin to keep: the image is the page.
-        let native = ImagePageOptions { margin: 28.35, ..ImagePageOptions::default() };
+        let native = ImagePageOptions {
+            margin: 28.35,
+            ..ImagePageOptions::default()
+        };
         assert_eq!(drawn(&image_to_pdf(&jpeg, native).unwrap()), (100.0, 400.0, 0.0, 0.0));
     }
 

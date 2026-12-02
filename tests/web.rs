@@ -85,7 +85,10 @@ async fn merge_concatenates_pages_in_order() {
 
 #[wasm_bindgen_test]
 async fn split_produces_one_document_per_range() {
-    let ranges = js_array(vec![js_object(&[("start", 1), ("end", 2)]), js_object(&[("start", 3), ("end", 4)])]);
+    let ranges = js_array(vec![
+        js_object(&[("start", 1), ("end", 2)]),
+        js_object(&[("start", 3), ("end", 4)]),
+    ]);
 
     let parts = pdfrs::split_pdf(bytes(FOUR_PAGES), ranges)
         .await
@@ -135,8 +138,8 @@ async fn encrypt_then_decrypt_round_trips() {
         "user-secret".to_string(),
         wasm_bindgen::JsValue::UNDEFINED,
     )
-        .await
-        .expect("encrypt should succeed");
+    .await
+    .expect("encrypt should succeed");
 
     let decrypted = pdfrs::decrypt_pdf(encrypted, "user-secret".to_string())
         .await
@@ -153,8 +156,8 @@ async fn decrypt_rejects_wrong_password() {
         "user-secret".to_string(),
         wasm_bindgen::JsValue::UNDEFINED,
     )
-        .await
-        .expect("encrypt should succeed");
+    .await
+    .expect("encrypt should succeed");
 
     let result = pdfrs::decrypt_pdf(encrypted, "wrong-password".to_string()).await;
     assert!(result.is_err());
@@ -162,7 +165,9 @@ async fn decrypt_rejects_wrong_password() {
 
 #[wasm_bindgen_test]
 async fn page_count_matches_the_document() {
-    let count = pdfrs::page_count(bytes(TWO_PAGES)).await.expect("page_count should succeed");
+    let count = pdfrs::page_count(bytes(TWO_PAGES))
+        .await
+        .expect("page_count should succeed");
     assert_eq!(count, 2);
 }
 
@@ -173,7 +178,11 @@ async fn render_page_preview_produces_a_png() {
         .expect("render_page_preview should succeed");
 
     let png = png.to_vec();
-    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "output should start with the PNG magic bytes");
+    assert_eq!(
+        &png[..8],
+        b"\x89PNG\r\n\x1a\n",
+        "output should start with the PNG magic bytes"
+    );
 }
 
 #[wasm_bindgen_test]
@@ -191,7 +200,15 @@ async fn image_to_pdf_produces_a_native_sized_one_page_pdf() {
     let doc = lopdf::Document::load_mem(&pdf.to_vec()).unwrap();
     assert_eq!(doc.get_pages().len(), 1);
     let (_, page_id) = doc.get_pages().into_iter().next().unwrap();
-    let media_box = doc.get_object(page_id).unwrap().as_dict().unwrap().get(b"MediaBox").unwrap().as_array().unwrap();
+    let media_box = doc
+        .get_object(page_id)
+        .unwrap()
+        .as_dict()
+        .unwrap()
+        .get(b"MediaBox")
+        .unwrap()
+        .as_array()
+        .unwrap();
     assert_eq!(media_box[2].as_float().unwrap() as u32, 400);
     assert_eq!(media_box[3].as_float().unwrap() as u32, 300);
 }
@@ -208,7 +225,9 @@ async fn image_to_pdf_result_can_be_merged_and_previewed() {
         .await
         .expect("image_to_pdf should succeed");
 
-    let merged = pdfrs::merge_pdfs(vec![image_pdf, bytes(ONE_PAGE)]).await.expect("merge should succeed");
+    let merged = pdfrs::merge_pdfs(vec![image_pdf, bytes(ONE_PAGE)])
+        .await
+        .expect("merge should succeed");
     assert_eq!(expected_page_count(&merged), 2);
 
     let png = pdfrs::render_page_preview(merged, 1, 1.0)
@@ -388,7 +407,11 @@ async fn annotates_a_page_with_an_image() {
     .expect("annotate_pdf should succeed");
 
     assert!(annotated.length() > 0);
-    assert_eq!(expected_page_count(&annotated), 1, "annotating must not change the page count");
+    assert_eq!(
+        expected_page_count(&annotated),
+        1,
+        "annotating must not change the page count"
+    );
     assert_eq!(page_xobject_count(&annotated, 1), 1);
 }
 
@@ -412,7 +435,11 @@ async fn one_asset_on_several_pages_is_embedded_once() {
     // One colour image + one /SMask, shared by all three pages.
     assert_eq!(image_stream_count(&annotated), 2);
     for page in [1, 2, 4] {
-        assert_eq!(page_xobject_count(&annotated, page), 1, "page {page} should see the image");
+        assert_eq!(
+            page_xobject_count(&annotated, page),
+            1,
+            "page {page} should see the image"
+        );
         assert_eq!(page_draw_count(&annotated, page), 1, "page {page} should draw it once");
     }
     // Page 3 may *see* the image (these fixtures share one /Resources across
@@ -468,7 +495,10 @@ async fn annotate_pdf_rejects_a_nonexistent_page() {
         js_array(vec![annotation(99, 0.1, 0.1, 0.2, 0)]),
     )
     .await;
-    assert!(result.is_err(), "annotating a page that doesn't exist should be rejected");
+    assert!(
+        result.is_err(),
+        "annotating a page that doesn't exist should be rejected"
+    );
 }
 
 #[wasm_bindgen_test]
@@ -507,7 +537,11 @@ async fn a_missing_rotation_means_upright() {
     .await
     .expect("an explicit zero rotation should be accepted");
 
-    assert_eq!(without.to_vec(), with_zero.to_vec(), "omitting rotation must equal rotation: 0");
+    assert_eq!(
+        without.to_vec(),
+        with_zero.to_vec(),
+        "omitting rotation must equal rotation: 0"
+    );
 }
 
 #[wasm_bindgen_test]
@@ -562,4 +596,3 @@ async fn booklet_pdf_creates_booklet_faces() {
     // 4 pages booklet produces 1 physical sheet = 2 faces (front, back)
     assert_eq!(expected_page_count(&result), 2);
 }
-

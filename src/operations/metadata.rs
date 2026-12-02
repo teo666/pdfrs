@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use lopdf::{Dictionary, Document, Object, ObjectId, decode_text_string, text_string};
+use lopdf::{decode_text_string, text_string, Dictionary, Document, Object, ObjectId};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{PdfrsError, Result};
@@ -85,7 +85,9 @@ pub fn read(doc: &Document) -> DocumentMetadata {
     for (field, key) in FIELDS {
         if let Ok(object) = info.get(key) {
             // A resolved value can still be a reference in a pathological file.
-            let Ok((_, object)) = doc.dereference(object) else { continue };
+            let Ok((_, object)) = doc.dereference(object) else {
+                continue;
+            };
             if let Ok(text) = decode_text_string(object) {
                 metadata.set(field, text);
             }
@@ -146,7 +148,9 @@ pub fn write(doc: &mut Document, patch: &HashMap<String, Option<String>>) -> Res
 /// would make the field uneditable rather than fixable.
 fn validate_date(field: &str, value: &str) -> Result<()> {
     let rest = value.strip_prefix("D:").ok_or_else(|| {
-        PdfrsError::InvalidArgument(format!("{field} must be a PDF date starting with \"D:\", got {value:?}"))
+        PdfrsError::InvalidArgument(format!(
+            "{field} must be a PDF date starting with \"D:\", got {value:?}"
+        ))
     })?;
 
     if rest.len() < 4 || !rest[..4].bytes().all(|b| b.is_ascii_digit()) {
@@ -246,7 +250,11 @@ mod tests {
     #[test]
     fn absent_key_is_left_alone_and_none_deletes_it() {
         let mut doc = multi_page_document(1);
-        write(&mut doc, &patch(&[("title", Some("Titolo")), ("author", Some("Autore"))])).unwrap();
+        write(
+            &mut doc,
+            &patch(&[("title", Some("Titolo")), ("author", Some("Autore"))]),
+        )
+        .unwrap();
 
         // Patch touching only the author: the title must survive untouched...
         write(&mut doc, &patch(&[("author", None)])).unwrap();

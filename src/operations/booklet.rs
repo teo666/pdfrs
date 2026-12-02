@@ -4,8 +4,8 @@ use serde::Deserialize;
 
 use crate::error::{PdfrsError, Result};
 use crate::operations::nup::{
-    create_page_form_xobject, render_subpage_in_cell, resolve_grid_and_sheet_size, NUpLayout,
-    Orientation, PageSize, SourcePageInfo,
+    create_page_form_xobject, render_subpage_in_cell, resolve_grid_and_sheet_size, NUpLayout, Orientation, PageSize,
+    SourcePageInfo,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -79,7 +79,9 @@ impl Default for BookletOptions {
 pub fn booklet(doc: &Document, options: BookletOptions) -> Result<Document> {
     let source_pages = doc.get_pages();
     if source_pages.is_empty() {
-        return Err(PdfrsError::InvalidArgument("il documento non contiene pagine".to_string()));
+        return Err(PdfrsError::InvalidArgument(
+            "il documento non contiene pagine".to_string(),
+        ));
     }
 
     let page_count = source_pages.len();
@@ -181,10 +183,7 @@ pub fn booklet(doc: &Document, options: BookletOptions) -> Result<Document> {
         let mut content_ops: Vec<Operation> = Vec::new();
         let mut xobjects = lopdf::Dictionary::new();
 
-        let render_page = |ops: &mut Vec<Operation>,
-                           xobjs: &mut lopdf::Dictionary,
-                           page_1idx: usize,
-                           cell_x: f64| {
+        let render_page = |ops: &mut Vec<Operation>, xobjs: &mut lopdf::Dictionary, page_1idx: usize, cell_x: f64| {
             if page_1idx <= page_count {
                 let page_info: &SourcePageInfo = &pages_info[page_1idx - 1];
                 let res_name = format!("BkFm{}", page_1idx);
@@ -286,10 +285,7 @@ pub fn booklet(doc: &Document, options: BookletOptions) -> Result<Document> {
         }),
     );
 
-    let mut catalog_dict = out_doc
-        .get_dictionary(catalog_id)
-        .cloned()
-        .unwrap_or_default();
+    let mut catalog_dict = out_doc.get_dictionary(catalog_id).cloned().unwrap_or_default();
     catalog_dict.set("Type", "Catalog");
     catalog_dict.set("Pages", pages_id);
     catalog_dict.remove(b"Outlines");

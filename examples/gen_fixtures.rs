@@ -63,7 +63,8 @@ fn sample_jpeg(width: u32, height: u32) -> Vec<u8> {
         image::Rgb([(x % 256) as u8, (y % 256) as u8, 128])
     });
     let mut bytes = Vec::new();
-    img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg).unwrap();
+    img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
+        .unwrap();
     bytes
 }
 

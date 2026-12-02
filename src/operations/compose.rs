@@ -64,19 +64,19 @@ pub fn compose(docs: Vec<Document>, layout: &[PageRef]) -> Result<Document> {
         }
     }
 
-    let (pages_id, pages_object) = pages_object.ok_or_else(|| {
-        PdfrsError::InvalidArgument("no PDF document contains a Pages root".to_string())
-    })?;
-    let (catalog_id, catalog_object) = catalog_object.ok_or_else(|| {
-        PdfrsError::InvalidArgument("no PDF document contains a Catalog root".to_string())
-    })?;
+    let (pages_id, pages_object) =
+        pages_object.ok_or_else(|| PdfrsError::InvalidArgument("no PDF document contains a Pages root".to_string()))?;
+    let (catalog_id, catalog_object) = catalog_object
+        .ok_or_else(|| PdfrsError::InvalidArgument("no PDF document contains a Catalog root".to_string()))?;
 
     let mut kids = Vec::with_capacity(layout.len());
     for page_ref in layout {
         let lookup = page_lookup
             .get(page_ref.source as usize)
             .ok_or_else(|| PdfrsError::InvalidArgument(format!("no source document at index {}", page_ref.source)))?;
-        let object_id = *lookup.get(&page_ref.page).ok_or(PdfrsError::PageNotFound(page_ref.page))?;
+        let object_id = *lookup
+            .get(&page_ref.page)
+            .ok_or(PdfrsError::PageNotFound(page_ref.page))?;
         let object = documents_objects
             .get(&object_id)
             .ok_or(PdfrsError::PageNotFound(page_ref.page))?;
@@ -128,12 +128,20 @@ mod tests {
         crate::operations::content_scan::set_page_content(&mut doc, second, b"BT (solo la seconda) Tj ET".to_vec())
             .unwrap();
 
-        let composed = compose(vec![doc], &[PageRef { source: 0, page: 1 }, PageRef { source: 0, page: 3 }]).unwrap();
+        let composed = compose(
+            vec![doc],
+            &[PageRef { source: 0, page: 1 }, PageRef { source: 0, page: 3 }],
+        )
+        .unwrap();
 
-        let has_second = composed.objects.values().filter_map(|o| o.as_stream().ok()).any(|stream| {
-            let data = stream.decompressed_content().unwrap_or_else(|_| stream.content.clone());
-            data.windows(15).any(|w| w == b"solo la seconda")
-        });
+        let has_second = composed
+            .objects
+            .values()
+            .filter_map(|o| o.as_stream().ok())
+            .any(|stream| {
+                let data = stream.decompressed_content().unwrap_or_else(|_| stream.content.clone());
+                data.windows(15).any(|w| w == b"solo la seconda")
+            });
         assert!(!has_second, "page 2's content must not be in the file");
         assert_eq!(composed.get_pages().len(), 2);
     }

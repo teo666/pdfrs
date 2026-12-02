@@ -12,8 +12,8 @@ use std::sync::Arc;
 use hayro::hayro_interpret::hayro_syntax::Pdf;
 use hayro::hayro_interpret::kurbo::{Affine, BezPath, Rect};
 use hayro::hayro_interpret::{
-    BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageData, ImageDrawProps, InterpreterCache,
-    InterpreterSettings, LumaData, RenderContent, SoftMask, font::GlyphRun, interpret_page,
+    font::GlyphRun, interpret_page, BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageData,
+    ImageDrawProps, InterpreterCache, InterpreterSettings, LumaData, RenderContent, SoftMask,
 };
 use image::{DynamicImage, GrayAlphaImage, GrayImage, ImageFormat, RgbImage, RgbaImage};
 use lopdf::{Document, Object};
@@ -57,7 +57,10 @@ pub fn extract(bytes: &[u8], key: &str, max_size: Option<u32>) -> Result<Extract
     };
     let cache = InterpreterCache::new();
     // The page's own content: annotation appearances aren't the document's images.
-    let settings = InterpreterSettings { render_content: RenderContent::PAGE, ..InterpreterSettings::default() };
+    let settings = InterpreterSettings {
+        render_content: RenderContent::PAGE,
+        ..InterpreterSettings::default()
+    };
     let (width, height) = page.render_dimensions();
     let mut context = Context::new(
         Affine::IDENTITY,
@@ -85,7 +88,12 @@ pub fn extract(bytes: &[u8], key: &str, max_size: Option<u32>) -> Result<Extract
     image
         .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
         .map_err(|err| PdfrsError::Preview(err.to_string()))?;
-    Ok(ExtractedImage { mime: "image/png".to_string(), bytes: png, width: image.width(), height: image.height() })
+    Ok(ExtractedImage {
+        mime: "image/png".to_string(),
+        bytes: png,
+        width: image.width(),
+        height: image.height(),
+    })
 }
 
 /// The stored bytes, when they already are a JPEG any viewer shows as the
@@ -132,7 +140,10 @@ impl Grabber {
             return None;
         }
         let scale = max as f64 / longer as f64;
-        Some((((width as f64 * scale) as u32).max(1), ((height as f64 * scale) as u32).max(1)))
+        Some((
+            ((width as f64 * scale) as u32).max(1),
+            ((height as f64 * scale) as u32).max(1),
+        ))
     }
 }
 
@@ -151,11 +162,21 @@ pub(crate) fn to_image(data: ImageData, alpha: Option<LumaData>) -> Option<Dynam
         (ImageData::Rgb(rgb), None) => DynamicImage::ImageRgb8(RgbImage::from_raw(width, height, rgb.data)?),
         (ImageData::Luma(luma), None) => DynamicImage::ImageLuma8(GrayImage::from_raw(width, height, luma.data)?),
         (ImageData::Rgb(rgb), Some(mask)) => {
-            let pixels = rgb.data.chunks_exact(3).zip(mask.as_raw()).flat_map(|(p, a)| [p[0], p[1], p[2], *a]).collect();
+            let pixels = rgb
+                .data
+                .chunks_exact(3)
+                .zip(mask.as_raw())
+                .flat_map(|(p, a)| [p[0], p[1], p[2], *a])
+                .collect();
             DynamicImage::ImageRgba8(RgbaImage::from_raw(width, height, pixels)?)
         }
         (ImageData::Luma(luma), Some(mask)) => {
-            let pixels = luma.data.iter().zip(mask.as_raw()).flat_map(|(l, a)| [*l, *a]).collect();
+            let pixels = luma
+                .data
+                .iter()
+                .zip(mask.as_raw())
+                .flat_map(|(l, a)| [*l, *a])
+                .collect();
             DynamicImage::ImageLumaA8(GrayAlphaImage::from_raw(width, height, pixels)?)
         }
     })
@@ -194,7 +215,8 @@ impl<'a> Device<'a> for Grabber {
                     stencil.with_stencil(
                         |mask, _| {
                             let pixels = mask.data.iter().flat_map(|a| [0, *a]).collect();
-                            self.image = GrayAlphaImage::from_raw(mask.width, mask.height, pixels).map(DynamicImage::ImageLumaA8);
+                            self.image = GrayAlphaImage::from_raw(mask.width, mask.height, pixels)
+                                .map(DynamicImage::ImageLumaA8);
                         },
                         target,
                     );
@@ -209,7 +231,7 @@ mod tests {
     use super::*;
     use crate::operations::images::tests::{add_image, draw_on};
     use crate::operations::test_support::multi_page_document;
-    use lopdf::{Stream, dictionary};
+    use lopdf::{dictionary, Stream};
 
     fn saved(doc: &mut Document) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -223,7 +245,7 @@ mod tests {
         let mut doc = multi_page_document(1);
         let id = doc.add_object(Stream::new(
             dictionary! { "Type" => "XObject", "Subtype" => "Image", "Width" => 8, "Height" => 6,
-                "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8, "Filter" => "DCTDecode" },
+            "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8, "Filter" => "DCTDecode" },
             jpeg.clone(),
         ));
         draw_on(&mut doc, 1, &[("Im0", id)], "100 0 0 75 0 0 cm /Im0 Do");
@@ -254,7 +276,12 @@ mod tests {
     #[test]
     fn decodes_an_inline_image_too() {
         let mut doc = multi_page_document(1);
-        draw_on(&mut doc, 1, &[], "q 50 0 0 50 0 0 cm BI /W 2 /H 1 /CS /G /BPC 8 /F /AHx ID 00FF> EI Q");
+        draw_on(
+            &mut doc,
+            1,
+            &[],
+            "q 50 0 0 50 0 0 cm BI /W 2 /H 1 /CS /G /BPC 8 /F /AHx ID 00FF> EI Q",
+        );
         let bytes = saved(&mut doc);
 
         let out = extract(&bytes, "inline:p1#0", None).unwrap();
@@ -268,7 +295,7 @@ mod tests {
         let mut doc = multi_page_document(1);
         let id = doc.add_object(Stream::new(
             dictionary! { "Type" => "XObject", "Subtype" => "Image", "Width" => 400, "Height" => 200,
-                "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8, "Filter" => "DCTDecode" },
+            "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8, "Filter" => "DCTDecode" },
             jpeg,
         ));
         draw_on(&mut doc, 1, &[("Im0", id)], "200 0 0 100 0 0 cm /Im0 Do");

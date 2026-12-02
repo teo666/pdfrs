@@ -108,7 +108,11 @@ fn find_in_name_tree<'a>(doc: &'a Document, node: &'a Dictionary, name: &[u8], d
             }
         }
     }
-    let kids = node.get(b"Kids").map(|k| deref(doc, k)).and_then(Object::as_array).ok()?;
+    let kids = node
+        .get(b"Kids")
+        .map(|k| deref(doc, k))
+        .and_then(Object::as_array)
+        .ok()?;
     kids.iter()
         .filter_map(|kid| dict_of(doc, kid))
         .find_map(|kid| find_in_name_tree(doc, kid, name, depth + 1))
@@ -116,15 +120,28 @@ fn find_in_name_tree<'a>(doc: &'a Document, node: &'a Dictionary, name: &[u8], d
 
 /// The page (1-based) and top a destination points to: an explicit array,
 /// a name or string standing for one, or a dictionary holding it in `/D`.
-fn resolve_destination(doc: &Document, dest: &Object, pages: &BTreeMap<ObjectId, u32>, depth: usize) -> (Option<u32>, Option<f64>) {
+fn resolve_destination(
+    doc: &Document,
+    dest: &Object,
+    pages: &BTreeMap<ObjectId, u32>,
+    depth: usize,
+) -> (Option<u32>, Option<f64>) {
     if depth > 4 {
         return (None, None);
     }
     match deref(doc, dest) {
         Object::Array(items) => {
-            let page = items.first().and_then(|first| first.as_reference().ok()).and_then(|id| pages.get(&id).copied());
+            let page = items
+                .first()
+                .and_then(|first| first.as_reference().ok())
+                .and_then(|id| pages.get(&id).copied());
             let kind = items.get(1).and_then(|k| k.as_name().ok());
-            let number = |index: usize| items.get(index).and_then(|n| deref(doc, n).as_float().ok()).map(f64::from);
+            let number = |index: usize| {
+                items
+                    .get(index)
+                    .and_then(|n| deref(doc, n).as_float().ok())
+                    .map(f64::from)
+            };
             let top = match kind {
                 Some(b"XYZ") => number(3),
                 Some(b"FitH" | b"FitBH") => number(2),
@@ -132,13 +149,15 @@ fn resolve_destination(doc: &Document, dest: &Object, pages: &BTreeMap<ObjectId,
             };
             (page, top)
         }
-        Object::Name(name) => named_destination(doc, name).map_or((None, None), |d| resolve_destination(doc, d, pages, depth + 1)),
+        Object::Name(name) => {
+            named_destination(doc, name).map_or((None, None), |d| resolve_destination(doc, d, pages, depth + 1))
+        }
         Object::String(name, _) => {
             named_destination(doc, name).map_or((None, None), |d| resolve_destination(doc, d, pages, depth + 1))
         }
-        Object::Dictionary(dict) => {
-            dict.get(b"D").map_or((None, None), |d| resolve_destination(doc, d, pages, depth + 1))
-        }
+        Object::Dictionary(dict) => dict
+            .get(b"D")
+            .map_or((None, None), |d| resolve_destination(doc, d, pages, depth + 1)),
         _ => (None, None),
     }
 }
@@ -179,14 +198,24 @@ fn walk(
             return;
         }
         let Ok(item) = doc.get_dictionary(id) else { return };
-        let title = item.get(b"Title").ok().and_then(|t| decode_text_string(deref(doc, t)).ok()).unwrap_or_default();
+        let title = item
+            .get(b"Title")
+            .ok()
+            .and_then(|t| decode_text_string(deref(doc, t)).ok())
+            .unwrap_or_default();
         let dest = item.get(b"Dest").ok().or_else(|| {
             // A GoTo action within the document (GoToR goes to another file: no page here).
             let action = item.get(b"A").ok().and_then(|a| dict_of(doc, a))?;
-            (action.get(b"S").ok()?.as_name().ok()? == b"GoTo").then(|| action.get(b"D").ok()).flatten()
+            (action.get(b"S").ok()?.as_name().ok()? == b"GoTo")
+                .then(|| action.get(b"D").ok())
+                .flatten()
         });
         let (page, top) = dest.map_or((None, None), |d| resolve_destination(doc, d, pages, 0));
-        let count = item.get(b"Count").ok().and_then(|c| deref(doc, c).as_i64().ok()).unwrap_or(0);
+        let count = item
+            .get(b"Count")
+            .ok()
+            .and_then(|c| deref(doc, c).as_i64().ok())
+            .unwrap_or(0);
         let uri = item
             .get(b"A")
             .ok()
@@ -207,7 +236,11 @@ fn walk(
             })
             // Black is what readers show anyway.
             .filter(|hex| hex != "#000000");
-        let flags = item.get(b"F").ok().and_then(|f| deref(doc, f).as_i64().ok()).unwrap_or(0);
+        let flags = item
+            .get(b"F")
+            .ok()
+            .and_then(|f| deref(doc, f).as_i64().ok())
+            .unwrap_or(0);
         entries.push(OutlineEntry {
             title,
             level,
@@ -268,7 +301,16 @@ pub fn write(doc: &mut Document, entries: &[OutlineEntry]) -> Result<()> {
     // How many entries show under `index` if it is open (its children, and
     // theirs where those are open too).
     fn visible(index: usize, children: &[Vec<usize>], entries: &[OutlineEntry]) -> i64 {
-        children[index].iter().map(|&child| 1 + if entries[child].open { visible(child, children, entries) } else { 0 }).sum()
+        children[index]
+            .iter()
+            .map(|&child| {
+                1 + if entries[child].open {
+                    visible(child, children, entries)
+                } else {
+                    0
+                }
+            })
+            .sum()
     }
 
     let siblings = |list: &[usize], index: usize| {
@@ -312,7 +354,10 @@ pub fn write(doc: &mut Document, entries: &[OutlineEntry]) -> Result<()> {
         }
         if let Some(color) = &entry.color {
             let [r, g, b] = super::text::parse_color(color);
-            item.set("C", vec![Object::Real(r as f32), Object::Real(g as f32), Object::Real(b as f32)]);
+            item.set(
+                "C",
+                vec![Object::Real(r as f32), Object::Real(g as f32), Object::Real(b as f32)],
+            );
         }
         let flags = i64::from(entry.italic) | (i64::from(entry.bold) << 1);
         if flags != 0 {
@@ -330,7 +375,16 @@ pub fn write(doc: &mut Document, entries: &[OutlineEntry]) -> Result<()> {
             root.set("First", ids[*first]);
             root.set("Last", ids[*last]);
         }
-        let shown: i64 = top_level.iter().map(|&i| 1 + if entries[i].open { visible(i, &children, entries) } else { 0 }).sum();
+        let shown: i64 = top_level
+            .iter()
+            .map(|&i| {
+                1 + if entries[i].open {
+                    visible(i, &children, entries)
+                } else {
+                    0
+                }
+            })
+            .sum();
         root.set("Count", shown);
         catalog.set("Outlines", root_id);
         doc.objects.insert(root_id, Object::Dictionary(root));
@@ -354,9 +408,19 @@ mod tests {
     fn keeps_links_colours_and_styles() {
         let mut doc = multi_page_document(2);
         let entries = vec![
-            OutlineEntry { color: Some("#c00000".to_string()), bold: true, ..entry("Rosso", 1, Some(1)) },
-            OutlineEntry { uri: Some("https://example.com/a?b=1".to_string()), ..entry("Sito", 1, None) },
-            OutlineEntry { italic: true, ..entry("Corsivo", 2, Some(2)) },
+            OutlineEntry {
+                color: Some("#c00000".to_string()),
+                bold: true,
+                ..entry("Rosso", 1, Some(1))
+            },
+            OutlineEntry {
+                uri: Some("https://example.com/a?b=1".to_string()),
+                ..entry("Sito", 1, None)
+            },
+            OutlineEntry {
+                italic: true,
+                ..entry("Corsivo", 2, Some(2))
+            },
         ];
         write(&mut doc, &entries).unwrap();
 
@@ -366,7 +430,10 @@ mod tests {
     #[test]
     fn a_page_wins_over_a_link() {
         let mut doc = multi_page_document(2);
-        let both = OutlineEntry { uri: Some("https://example.com".to_string()), ..entry("Tutti e due", 1, Some(2)) };
+        let both = OutlineEntry {
+            uri: Some("https://example.com".to_string()),
+            ..entry("Tutti e due", 1, Some(2))
+        };
         write(&mut doc, &[both]).unwrap();
 
         let read = read(&reloaded(&mut doc));
@@ -384,8 +451,14 @@ mod tests {
         let mut doc = multi_page_document(5);
         let entries = vec![
             entry("Introduzione", 1, Some(1)),
-            OutlineEntry { top: Some(700.0), ..entry("Perché è così", 2, Some(2)) },
-            OutlineEntry { open: false, ..entry("Capitolo 2 — «dettagli»", 1, Some(3)) },
+            OutlineEntry {
+                top: Some(700.0),
+                ..entry("Perché è così", 2, Some(2))
+            },
+            OutlineEntry {
+                open: false,
+                ..entry("Capitolo 2 — «dettagli»", 1, Some(3))
+            },
             entry("Sezione chiusa sotto", 2, Some(4)),
             entry("Senza pagina", 1, None),
         ];
@@ -396,9 +469,23 @@ mod tests {
     #[test]
     fn writes_counts_for_open_and_closed_branches() {
         let mut doc = multi_page_document(3);
-        write(&mut doc, &[entry("A", 1, Some(1)), entry("A.1", 2, Some(2)), OutlineEntry { open: false, ..entry("B", 1, Some(3)) }, entry("B.1", 2, Some(3))]).unwrap();
+        write(
+            &mut doc,
+            &[
+                entry("A", 1, Some(1)),
+                entry("A.1", 2, Some(2)),
+                OutlineEntry {
+                    open: false,
+                    ..entry("B", 1, Some(3))
+                },
+                entry("B.1", 2, Some(3)),
+            ],
+        )
+        .unwrap();
         let catalog = doc.catalog().unwrap();
-        let root = doc.get_dictionary(catalog.get(b"Outlines").unwrap().as_reference().unwrap()).unwrap();
+        let root = doc
+            .get_dictionary(catalog.get(b"Outlines").unwrap().as_reference().unwrap())
+            .unwrap();
         // A, A.1 and B show; B.1 is inside a closed branch.
         assert_eq!(root.get(b"Count").unwrap().as_i64().unwrap(), 3);
     }
@@ -412,7 +499,10 @@ mod tests {
         write(&mut doc, &[]).unwrap();
         assert!(read(&doc).is_empty());
         assert!(doc.catalog().unwrap().get(b"Outlines").is_err());
-        assert!(!doc.objects.values().any(|o| o.as_dict().is_ok_and(|d| d.has(b"Title"))), "the old entries are gone");
+        assert!(
+            !doc.objects.values().any(|o| o.as_dict().is_ok_and(|d| d.has(b"Title"))),
+            "the old entries are gone"
+        );
     }
 
     /// An outline the way other producers write them: a GoTo action, named
@@ -429,34 +519,60 @@ mod tests {
         let catalog_id = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
         let root = doc.new_object_id();
         let ids: Vec<ObjectId> = (0..4).map(|_| doc.new_object_id()).collect();
-        let utf16: Vec<u8> = vec![0xFEu8, 0xFF].into_iter().chain("Città".encode_utf16().flat_map(|u| u.to_be_bytes())).collect();
-        doc.objects.insert(ids[0], Object::Dictionary(dictionary! {
-            "Title" => Object::String(utf16, StringFormat::Hexadecimal), "Parent" => root, "Next" => ids[1],
-            "A" => dictionary! { "S" => "GoTo", "D" => vec![p1.into(), "Fit".into()] },
-        }));
-        doc.objects.insert(ids[1], Object::Dictionary(dictionary! {
-            "Title" => Object::string_literal("Con nome"), "Parent" => root, "Prev" => ids[0], "Next" => ids[2],
-            "Dest" => Object::Name(b"seconda".to_vec()),
-        }));
-        doc.objects.insert(ids[2], Object::Dictionary(dictionary! {
-            "Title" => Object::string_literal("Dall'albero"), "Parent" => root, "Prev" => ids[1], "Next" => ids[3],
-            "Dest" => Object::string_literal("terza"),
-        }));
-        doc.objects.insert(ids[3], Object::Dictionary(dictionary! {
-            "Title" => Object::string_literal("Rotta"), "Parent" => root, "Prev" => ids[2],
-            "Dest" => Object::Name(b"inesistente".to_vec()),
-        }));
-        doc.objects.insert(root, Object::Dictionary(dictionary! { "Type" => "Outlines", "First" => ids[0], "Last" => ids[3], "Count" => 4 }));
+        let utf16: Vec<u8> = vec![0xFEu8, 0xFF]
+            .into_iter()
+            .chain("Città".encode_utf16().flat_map(|u| u.to_be_bytes()))
+            .collect();
+        doc.objects.insert(
+            ids[0],
+            Object::Dictionary(dictionary! {
+                "Title" => Object::String(utf16, StringFormat::Hexadecimal), "Parent" => root, "Next" => ids[1],
+                "A" => dictionary! { "S" => "GoTo", "D" => vec![p1.into(), "Fit".into()] },
+            }),
+        );
+        doc.objects.insert(
+            ids[1],
+            Object::Dictionary(dictionary! {
+                "Title" => Object::string_literal("Con nome"), "Parent" => root, "Prev" => ids[0], "Next" => ids[2],
+                "Dest" => Object::Name(b"seconda".to_vec()),
+            }),
+        );
+        doc.objects.insert(
+            ids[2],
+            Object::Dictionary(dictionary! {
+                "Title" => Object::string_literal("Dall'albero"), "Parent" => root, "Prev" => ids[1], "Next" => ids[3],
+                "Dest" => Object::string_literal("terza"),
+            }),
+        );
+        doc.objects.insert(
+            ids[3],
+            Object::Dictionary(dictionary! {
+                "Title" => Object::string_literal("Rotta"), "Parent" => root, "Prev" => ids[2],
+                "Dest" => Object::Name(b"inesistente".to_vec()),
+            }),
+        );
+        doc.objects.insert(
+            root,
+            Object::Dictionary(dictionary! { "Type" => "Outlines", "First" => ids[0], "Last" => ids[3], "Count" => 4 }),
+        );
         let catalog = doc.get_object_mut(catalog_id).unwrap().as_dict_mut().unwrap();
         catalog.set("Outlines", root);
-        catalog.set("Dests", dictionary! { "seconda" => vec![p2.into(), "XYZ".into(), 0.into(), 640.into(), Object::Null] });
+        catalog.set(
+            "Dests",
+            dictionary! { "seconda" => vec![p2.into(), "XYZ".into(), 0.into(), 640.into(), Object::Null] },
+        );
         catalog.set("Names", dictionary! { "Dests" => tree });
 
         let read = read(&doc);
         let summary: Vec<_> = read.iter().map(|e| (e.title.as_str(), e.page, e.top)).collect();
         assert_eq!(
             summary,
-            vec![("Città", Some(1), None), ("Con nome", Some(2), Some(640.0)), ("Dall'albero", Some(3), Some(500.0)), ("Rotta", None, None)]
+            vec![
+                ("Città", Some(1), None),
+                ("Con nome", Some(2), Some(640.0)),
+                ("Dall'albero", Some(3), Some(500.0)),
+                ("Rotta", None, None)
+            ]
         );
     }
 
