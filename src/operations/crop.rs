@@ -66,7 +66,7 @@ pub(crate) fn to_user(rect: Rect, rotation: i64, p: f64, q: f64) -> (f64, f64) {
 }
 
 /// A point in user space → fractions of a box shown with `rotation`.
-fn to_shown(rect: Rect, rotation: i64, x: f64, y: f64) -> (f64, f64) {
+pub(crate) fn to_shown(rect: Rect, rotation: i64, x: f64, y: f64) -> (f64, f64) {
     let (left, bottom, width, height) = rect;
     let u = (x - left) / width;
     let v = (bottom + height - y) / height;

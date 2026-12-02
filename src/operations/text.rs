@@ -59,7 +59,7 @@ impl FontFace {
     }
 
     /// Advance width of a WinAnsi code, in em.
-    fn width(self, code: u8) -> f64 {
+    pub(crate) fn width(self, code: u8) -> f64 {
         use StandardFont::*;
         let table = match (self.family, self.bold, self.italic) {
             // Courier is monospaced; the oblique Helveticas share the

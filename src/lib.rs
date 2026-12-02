@@ -187,6 +187,48 @@ struct EncryptOptions {
     permissions: Option<operations::crypto::PdfPermissions>,
 }
 
+/// A value for JS with `None` as `null` (not `undefined`), and maps as plain objects.
+fn to_js<T: serde::Serialize>(value: &T) -> Result<JsValue> {
+    let serializer = serde_wasm_bindgen::Serializer::new()
+        .serialize_missing_as_null(true)
+        .serialize_maps_as_objects(true);
+    value
+        .serialize(&serializer)
+        .map_err(|err| PdfrsError::Options(err.to_string()))
+}
+
+/// The PDF's form (AcroForm): `{ fields, xfa, needAppearances, signed, scripts }`.
+/// `fields` in tab order, each `{ name, kind, value, defaultValue, options,
+/// readOnly, required, multiline, password, comb, maxLen, multiSelect,
+/// editable, align, font, widgets }`: `name` is the full name (the key for
+/// `fill_form`), `kind` one of "text", "checkbox", "radio", "combo", "list",
+/// "button", "signature"; `value` a string (the on state for a check box or
+/// radio button), an array of strings (a list with multiple selection) or
+/// `null`; `widgets` `[{ page, x, y, width, height, rotation, onState,
+/// hidden, background, border }]`, boxes as fractions of the page as shown.
+/// `xfa` is "none", "hybrid" or "dynamic" (XFA only: nothing to fill).
+/// A PDF without a form reads as no fields.
+#[wasm_bindgen]
+pub async fn read_form(file: Uint8Array) -> std::result::Result<JsValue, JsValue> {
+    let doc = load(&file.to_vec())?;
+    let report = operations::forms::read(&doc)?;
+    Ok(to_js(&report)?)
+}
+
+/// Fills a PDF's form: `values` is an object from full field names to
+/// values - a string, an array of strings (a list), `true`/`false` (a check
+/// box) or `null` (empty, off). Writes the values and draws the fields'
+/// appearances. Everything is checked first: an unknown or read-only field,
+/// a push button, a signature, a choice the field doesn't have, and nothing
+/// changes. A hybrid XFA form loses its XFA.
+#[wasm_bindgen]
+pub async fn fill_form(file: Uint8Array, values: JsValue) -> std::result::Result<Uint8Array, JsValue> {
+    let values: std::collections::BTreeMap<String, Option<operations::forms::FieldValue>> = parse_options(values)?;
+    let mut doc = load(&file.to_vec())?;
+    operations::forms::fill(&mut doc, &values)?;
+    Ok(save(&mut doc)?)
+}
+
 /// Encrypts a PDF file with AES-256. `user_password` is required to open the
 /// document; `owner_password` opens it with everything allowed, and is what
 /// lifts the restrictions. `options` (optional) is
