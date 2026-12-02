@@ -1,0 +1,8 @@
+# The Rust used here, in CI (.github/workflows/ci.yml) and by the app's
+# builds: one version for all, with what the checks and the wasm builds need.
+# Move it forward on purpose, in its own commit, after `cargo clippy` is clean
+# with the new one.
+[toolchain]
+channel = "1.98.0"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

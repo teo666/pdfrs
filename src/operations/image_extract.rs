@@ -164,7 +164,9 @@ pub(crate) fn to_image(data: ImageData, alpha: Option<LumaData>) -> Option<Dynam
         (ImageData::Rgb(rgb), Some(mask)) => {
             let pixels = rgb
                 .data
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .zip(mask.as_raw())
                 .flat_map(|(p, a)| [p[0], p[1], p[2], *a])
                 .collect();

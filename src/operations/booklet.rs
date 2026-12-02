@@ -10,34 +10,26 @@ use crate::operations::nup::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum BindingEdge {
     /// Standard Western left-to-right binding.
+    #[default]
     Left,
     /// Right-to-left binding (e.g. Manga, Arabic, Hebrew).
     Right,
 }
 
-impl Default for BindingEdge {
-    fn default() -> Self {
-        BindingEdge::Left
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(Default)]
 pub enum DuplexMode {
     /// Sequential front and back faces (Sheet 1 Front, Sheet 1 Back, Sheet 2 Front, Sheet 2 Back...).
+    #[default]
     BothSides,
     /// Only front faces (useful for manual two-pass duplex printing).
     FrontOnly,
     /// Only back faces.
     BackOnly,
-}
-
-impl Default for DuplexMode {
-    fn default() -> Self {
-        DuplexMode::BothSides
-    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -86,7 +78,7 @@ pub fn booklet(doc: &Document, options: BookletOptions) -> Result<Document> {
 
     let page_count = source_pages.len();
     // Booklet pages must be a multiple of 4
-    let padded_count = ((page_count + 3) / 4) * 4;
+    let padded_count = page_count.div_ceil(4) * 4;
     let sheet_count = padded_count / 4;
 
     let mut out_doc = doc.clone();

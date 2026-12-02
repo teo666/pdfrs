@@ -298,8 +298,16 @@ mod tests {
 
         assert_eq!((width, height), (info.width, info.height));
         assert_eq!(pixels.len(), (width * height * 4) as usize);
-        assert!(pixels.chunks_exact(4).all(|p| p[3] == 255), "a pixel isn't opaque");
-        let without_alpha: Vec<u8> = pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        assert!(
+            pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
+            "a pixel isn't opaque"
+        );
+        let without_alpha: Vec<u8> = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
         assert!(without_alpha == rgb, "the colours differ from the PNG's");
         assert!(matches!(
             document.render_pixels(3, 0.5),
@@ -316,7 +324,12 @@ mod tests {
             let info = reader.next_frame(&mut pixels).unwrap();
             pixels.truncate(info.buffer_size());
             let rgb: Vec<u8> = match info.color_type {
-                png::ColorType::Rgba => pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect(),
+                png::ColorType::Rgba => pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[0], p[1], p[2]])
+                    .collect(),
                 _ => pixels,
             };
             (info.width, info.height, rgb)

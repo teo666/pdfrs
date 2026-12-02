@@ -13,32 +13,24 @@ const LETTER_HEIGHT: f64 = 792.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum PageSize {
     /// The page is exactly as big as the image (1 image pixel = 1 PDF point) - the image fills it completely, no fitting needed.
+    #[default]
     Native,
     A4,
     Letter,
 }
 
-impl Default for PageSize {
-    fn default() -> Self {
-        PageSize::Native
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum Orientation {
     Portrait,
     Landscape,
     /// Picks portrait/landscape to match the image's own aspect ratio. Meaningless for `PageSize::Native`, which always matches the image's aspect ratio by construction.
+    #[default]
     Auto,
-}
-
-impl Default for Orientation {
-    fn default() -> Self {
-        Orientation::Auto
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]

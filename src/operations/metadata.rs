@@ -72,8 +72,8 @@ impl DocumentMetadata {
 /// "this PDF has no metadata" is a normal answer, not an error.
 ///
 /// Values are decoded with `lopdf::decode_text_string`, which picks the
-/// encoding from the BOM (UTF-16BE or UTF-8) and falls back to PDFDocEncoding
-/// - the encodings a PDF text string is allowed to use. A value that fails to
+/// encoding from the BOM (UTF-16BE or UTF-8) and falls back to PDFDocEncoding:
+/// the encodings a PDF text string is allowed to use. A value that fails to
 /// decode is skipped rather than sinking the whole read.
 pub fn read(doc: &Document) -> DocumentMetadata {
     let mut metadata = DocumentMetadata::default();
