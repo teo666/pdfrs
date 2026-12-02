@@ -247,6 +247,44 @@ export function compress_images(file: Uint8Array, options: { level?: Compression
   return call("compress_images", [file, options]);
 }
 
+/** What `optimize_pdf` may do besides the lossless pass; both off by default. */
+export interface OptimizeOptions {
+  /** Also drop the XMP metadata (a PDF/A needs it). */
+  removeXmp?: boolean;
+  /** Also deflate the Flate streams again at the highest level, keeping what comes out at least 5% smaller: slower. */
+  maxCompression?: boolean;
+}
+
+/** What `optimize_pdf` returns: the lighter PDF, and what was done. */
+export interface OptimizeResult {
+  bytes: Uint8Array;
+  bytesBefore: number;
+  bytesAfter: number;
+  /** Objects no longer in the file: unreachable ones, thumbnails, private application data, the XMP when asked. */
+  removed: number;
+  /** Objects identical to another one (fonts, images, page contents...), merged into it. */
+  deduplicated: number;
+  /** Streams given Flate in place of an old filter or none, or deflated again. */
+  recompressed: number;
+  /** Digitally signed: the copy's signatures are no longer valid. */
+  signed: boolean;
+  /** The input was encrypted (restrictions): the result is not, `restore_encryption` puts them back. */
+  encrypted: boolean;
+  /** Fonts embedded whole rather than as a subset, and their font files' bytes. */
+  fullFonts: number;
+  fullFontBytes: number;
+}
+
+/**
+ * A lighter copy of a PDF that loses nothing: thumbnails and private data
+ * dropped, old filters and unfiltered streams turned to Flate, identical
+ * objects stored once, orphans gone, object streams. Written unencrypted;
+ * refuses a PDF that needs a password.
+ */
+export function optimize_pdf(file: Uint8Array, options: OptimizeOptions = {}): Promise<OptimizeResult> {
+  return call("optimize_pdf", [file, options]);
+}
+
 /** True when the PDF can't be opened without a password (it reads as having no pages until decrypted). */
 export function is_password_protected(file: Uint8Array): Promise<boolean> {
   return call("is_password_protected", [file]);

@@ -194,7 +194,7 @@ export interface ExtractedImage {
   bytes: Uint8Array;
 }
 
-/** How much `compressDocument` gives up for a lighter file: about 220, 150 or 100 dpi. */
+/** How much `compressDocument` and `lightenDocument` give up on images for a lighter file: about 220, 150 or 100 dpi. */
 export type CompressionLevel = "high" | "balanced" | "small";
 
 /**
@@ -350,6 +350,36 @@ export interface CompressResult {
   /** Images that could be recompressed, and those that came out lighter. */
   considered: number;
   recompressed: number;
+}
+
+/** What `PdfEditor.lightenDocument` does besides its lossless pass. */
+export interface LightenOptions {
+  /** Also recompress the images for this level (they lose some quality); `null` or left out: images as they are. */
+  images?: CompressionLevel | null;
+  /** Also drop the XMP metadata (a PDF/A needs it). */
+  removeXmp?: boolean;
+}
+
+/** What `PdfEditor.lightenDocument` did. */
+export interface LightenResult {
+  /** The lighter copy, registered as a new document; `null` when it wouldn't be lighter. */
+  id: DocumentId | null;
+  /** The whole file's size, before and after (unchanged when `id` is `null`). */
+  bytesBefore: number;
+  bytesAfter: number;
+  /** The images' part, when asked for: how many could be recompressed and came out lighter, their size before and after. */
+  images: { considered: number; recompressed: number; bytesBefore: number; bytesAfter: number } | null;
+  /** The lossless part: objects taken away, identical ones merged, streams packed tighter. */
+  removed: number;
+  deduplicated: number;
+  recompressed: number;
+  /** Fonts embedded whole rather than as a subset, and the bytes they take: what's left that this can't make lighter. */
+  fullFonts: number;
+  fullFontBytes: number;
+  /** The file is digitally signed: in the copy the signatures are no longer valid. */
+  signed: boolean;
+  /** The copy keeps the original's restrictions (encrypted again as it was): written then without object streams. */
+  restrictionsKept: boolean;
 }
 
 export interface PageAnnotation {
