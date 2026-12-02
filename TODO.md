@@ -22,7 +22,7 @@ I punti decisi, nell'ordine in cui si fanno. Ogni PR spunta il suo.
 14. [ ] **Ritaglio della pagina** (CropBox) — togliere i margini bianchi o tenere solo una parte della pagina. Fatti motore e modello: `crop_pages`, `page_boxes`, `PreviewDocument.content_bounds`; `PdfDocument.cropPages`, `cropToContent` (con margine e «stesso riquadro»), `resetCrop`, `getPageBoxes`, subito e annullabili, con le annotazioni in sospeso che restano dove sono sulla carta. Manca lo strumento nell'app (piano 3).
 15. [ ] **Moduli PDF** — compilare i campi di un modulo (AcroForm).
 16. [ ] **Manopola di rotazione delle firme** — in `AnnotationLayer` sta sempre sopra il riquadro: una firma in cima alla pagina la porta sotto le barre del visualizzatore. Stessa regola delle immagini del PDF (`ImageLayer`: sopra, dentro i riquadri grandi, sotto quelli in cima).
-17. [ ] **e2e dell'app anche su Firefox e WebKit** in locale — oggi girano solo su Chromium, perché i browser di Playwright non sono installati (`pnpm exec playwright install`); poi farli girare anche in CI.
+17. [ ] **e2e dell'app anche su Firefox e WebKit** — i test di `www/` del motore girano già anche su Firefox, in locale (`PW_BROWSER=firefox`) e in CI; resta l'app. In locale — oggi girano solo su Chromium, perché i browser di Playwright non sono installati (`pnpm exec playwright install`); poi farli girare anche in CI.
 18. [x] **PR #4 di pdfrs** (`codex/prepare-npm-package`) — chiusa: superata dal pacchetto npm che c'è già. Il branch è nel tag `archive/npm-package-pr4`.
 19. [x] **Branch `worktree-undo-redo`** — era già in main con lo squash di «Firma (#2)»: cancellato.
 

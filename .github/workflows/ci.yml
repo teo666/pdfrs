@@ -75,9 +75,15 @@ jobs:
           retention-days: 7
 
   web:
-    name: Model and test page (www)
+    name: Model and test page (www, ${{ matrix.browser }})
     needs: wasm-build
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    env:
+      PW_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -106,9 +112,9 @@ jobs:
       - name: Build www
         working-directory: www
         run: pnpm build
-      - name: Playwright's Chromium
+      - name: Playwright's browser
         working-directory: www
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
       - name: Model
         working-directory: www
         run: pnpm test:model
@@ -122,6 +128,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: www-screenshots
+          name: www-screenshots-${{ matrix.browser }}
           path: www/e2e/*.png
           retention-days: 7
