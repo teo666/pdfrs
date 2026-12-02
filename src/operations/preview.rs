@@ -55,6 +55,17 @@ impl PreviewDocument {
         encode_with(&self.draw(page, scale)?, png::DeflateCompression::Level(3), Some(png::Filter::Sub))
     }
 
+    /// Renders `page` to raw RGBA pixels, row by row from the top left:
+    /// `(width, height, pixels)`, four bytes a pixel. For a page shown at
+    /// once, where encoding a PNG and having the browser decode it again
+    /// would cost about as much as drawing it (on a scan, three quarters of
+    /// the drawing time). The renderer's pixels are premultiplied, but drawn
+    /// on opaque white every alpha is 255, so they are plain RGBA as they are.
+    pub fn render_pixels(&self, page: u32, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+        let pixmap = self.draw(page, scale)?;
+        Ok((pixmap.width() as u32, pixmap.height() as u32, pixmap.data_as_u8_slice().to_vec()))
+    }
+
     /// The page drawn, before it's encoded.
     fn draw(&self, page: u32, scale: f32) -> Result<hayro::vello_cpu::Pixmap> {
         let index = page.checked_sub(1).ok_or(PdfrsError::PageNotFound(page))? as usize;
@@ -197,8 +208,8 @@ mod tests {
     ///   PDFRS_BENCH_PDF=path/to/file.pdf cargo test --release --lib \
     ///     preview::tests::bench -- --ignored --nocapture
     ///
-    /// Draws the first `PDFRS_BENCH_PAGES` pages (default 15) at the
-    /// thumbnail scale, then encodes each with hayro's own PNG and with a few
+    /// Draws the first `PDFRS_BENCH_PAGES` pages (default 15) at
+    /// `PDFRS_BENCH_SCALE` (default 0.4, the thumbnails'; 1.5 is the viewer's), then encodes each with hayro's own PNG and with a few
     /// compression and filter settings of ours: how long, how big.
     #[test]
     #[ignore = "a measurement on a file of your choice, not a check"]
@@ -211,7 +222,7 @@ mod tests {
         };
         let bytes = std::fs::read(&path).expect("the file should be readable");
         let pages: u32 = std::env::var("PDFRS_BENCH_PAGES").ok().and_then(|n| n.parse().ok()).unwrap_or(15);
-        let scale = 0.4;
+        let scale: f32 = std::env::var("PDFRS_BENCH_SCALE").ok().and_then(|n| n.parse().ok()).unwrap_or(0.4);
 
         let document = PreviewDocument::new(bytes.clone()).expect("the document should be read");
         let pages = pages.min(document.page_count());
@@ -247,6 +258,26 @@ mod tests {
         for ((name, _), (time, size)) in variants.iter().zip(encoded.iter().zip(sizes)) {
             eprintln!("  {:<15} encoding {:>10.1?} ({:>3.0}% of drawing), {} KB", name, time, time.as_secs_f64() / drawn.as_secs_f64() * 100.0, size / 1024);
         }
+    }
+
+    #[test]
+    fn raw_pixels_are_opaque_rgba_with_the_png_s_colours() {
+        let document = PreviewDocument::new(png_bytes_for(2)).expect("the document should be read");
+
+        let (width, height, pixels) = document.render_pixels(2, 0.5).expect("render should succeed");
+        let mut reader = png::Decoder::new(std::io::Cursor::new(document.render_page(2, 0.5).unwrap()))
+            .read_info()
+            .unwrap();
+        let mut rgb = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut rgb).unwrap();
+        rgb.truncate(info.buffer_size());
+
+        assert_eq!((width, height), (info.width, info.height));
+        assert_eq!(pixels.len(), (width * height * 4) as usize);
+        assert!(pixels.chunks_exact(4).all(|p| p[3] == 255), "a pixel isn't opaque");
+        let without_alpha: Vec<u8> = pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        assert!(without_alpha == rgb, "the colours differ from the PNG's");
+        assert!(matches!(document.render_pixels(3, 0.5), Err(PdfrsError::PageNotFound(3))));
     }
 
     #[test]

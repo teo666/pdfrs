@@ -106,10 +106,14 @@ function letGo(key: number): void {
   if (document && !(document instanceof Uint8Array)) document.free();
 }
 
-async function renderHeldPage(key: number, page: number, scale: number): Promise<Uint8Array> {
+/**
+ * Draws `page` of the held document `key` with `draw`, reading the document
+ * first if this is its first page here.
+ */
+async function withHeldDocument<T>(key: number, draw: (document: PreviewDocument) => T): Promise<T> {
   const document = heldDocuments.get(key);
   if (!document) throw new Error(`pdfrs worker: document ${key} not held`);
-  if (!(document instanceof Uint8Array)) return document.render_page(page, scale);
+  if (!(document instanceof Uint8Array)) return draw(document);
 
   const full = (await loadFull()) as unknown as typeof import("pdfrs.js/full");
   const read = new full.PreviewDocument(document);
@@ -117,19 +121,38 @@ async function renderHeldPage(key: number, page: number, scale: number): Promise
   // build was loading.
   if (heldDocuments.get(key) === document) {
     heldDocuments.set(key, read);
-    return read.render_page(page, scale);
+    return draw(read);
   }
   try {
-    return read.render_page(page, scale);
+    return draw(read);
   } finally {
     read.free();
+  }
+}
+
+/**
+ * A page as an ImageBitmap, from the raw pixels: no PNG encoded here and
+ * decoded again on the other side. Sent back transferred, not copied.
+ */
+function pageBitmap(document: PreviewDocument, page: number, scale: number): Promise<ImageBitmap> {
+  const pixels = document.render_page_pixels(page, scale);
+  try {
+    const data = pixels.data;
+    const image = new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), pixels.width, pixels.height);
+    return createImageBitmap(image);
+  } finally {
+    pixels.free();
   }
 }
 
 async function callMethod(method: string, args: unknown[]): Promise<unknown> {
   if (method === "render_held_page") {
     const [key, page, scale] = args as [number, number, number];
-    return renderHeldPage(key, page, scale);
+    return withHeldDocument(key, (document) => document.render_page(page, scale));
+  }
+  if (method === "render_held_page_bitmap") {
+    const [key, page, scale] = args as [number, number, number];
+    return withHeldDocument(key, (document) => pageBitmap(document, page, scale));
   }
   const table = FULL_METHODS.has(method)
     ? (await loadFull())

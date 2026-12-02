@@ -24,6 +24,17 @@ export interface PagePreview extends PageInfo {
   png: Uint8Array;
 }
 
+/**
+ * A page drawn to an ImageBitmap (`PdfDocument.getPageImage`), with its
+ * size in pixels. The bitmap belongs to the document's cache: draw it, don't
+ * close it.
+ */
+export interface PageImage extends PageInfo {
+  bitmap: ImageBitmap;
+  width: number;
+  height: number;
+}
+
 /** The `/Info` fields this library reads and writes. */
 export type MetadataField =
   | "title"
