@@ -23,8 +23,25 @@ I punti decisi, nell'ordine in cui si fanno. Ogni PR spunta il suo.
 15. [ ] **Moduli PDF** — compilare i campi di un modulo (AcroForm).
 16. [ ] **Manopola di rotazione delle firme** — in `AnnotationLayer` sta sempre sopra il riquadro: una firma in cima alla pagina la porta sotto le barre del visualizzatore. Stessa regola delle immagini del PDF (`ImageLayer`: sopra, dentro i riquadri grandi, sotto quelli in cima).
 17. [ ] **e2e dell'app anche su Firefox e WebKit** in locale — oggi girano solo su Chromium, perché i browser di Playwright non sono installati (`pnpm exec playwright install`); poi farli girare anche in CI.
-18. [ ] **PR #4 di pdfrs** (`codex/prepare-npm-package`) — superata dal pacchetto npm che c'è già: chiuderla.
-19. [ ] **Branch `worktree-undo-redo`** su GitHub, senza PR — decidere se tenerlo.
+18. [x] **PR #4 di pdfrs** (`codex/prepare-npm-package`) — chiusa: superata dal pacchetto npm che c'è già. Il branch è nel tag `archive/npm-package-pr4`.
+19. [x] **Branch `worktree-undo-redo`** — era già in main con lo squash di «Firma (#2)»: cancellato.
+
+### Prossimi lavori
+
+Ogni punto ha il suo piano in [`docs/piani/`](docs/piani/README.md), dove ci sono anche le decisioni da prendere prima e il perché dell'ordine.
+
+- [ ] **Pulizia dei branch** — fatto: worktree, branch già mergiati, tag `archive/npm-package-pr4`, `archive/preview-copy-budget` e `archive/pdfjs-render` (in tutti e due i repo). Restano, nell'app, il commit dei video promozionali (`store/promo-video`) e il merge della griglia virtualizzata (`perf/virtual-grid`) (piano 0).
+- [ ] **Anteprime con hayro** — deciso di non passare a pdf.js (più veloce solo sulla pagina grande, +4,6 MB). PR di `exp/pool-ramp`; la pagina grande come ImageBitmap (`getPageImage`, `viewer-bitmap` nell'app); `feat/pdfjs-render` archiviato con un tag (piano 0).
+- [ ] **CI del motore** — `cargo fmt`, `rust-toolchain.toml` e clippy, workflow con test, build wasm e controllo delle dimensioni (piano 5).
+- [ ] **e2e dell'app in CI** — Chromium su ogni PR, poi Firefox e WebKit (piano 5, insieme al punto 17).
+- [ ] **Store e visualizzatore divisi** — `stores/editor.ts` in moduli dietro la stessa facciata, `PageViewer.vue` in composable e barre (piano 5).
+- [ ] **Apri con e Salva** — `file_handlers` e `launchQueue`, ⌘S sul file aperto con File System Access, indicatore «non salvato», avviso alla chiusura; poi `share_target` (piano 1).
+- [ ] **Testo con posizione, cerca e seleziona** — `PageText` nel modello, barra di ricerca con le occorrenze evidenziate, testo copiabile nel visualizzatore (piano 2).
+- [ ] **Oscuramento vero** — `redact_pdf` toglie testo, immagini e tracciati sotto le aree, con verifica dopo; segni in sospeso, applicazione annullabile (piano 2).
+- [ ] **Ottimizza il file** — `optimize_pdf` senza perdita (duplicati, filtri, object stream) e un solo strumento «Alleggerisci» con le immagini (piano 4).
+- [ ] **Confronta due versioni** — pagine allineate e zone cambiate evidenziate (piano 4).
+
+Il ritaglio (14), i moduli (15), la manopola delle firme (16) e gli e2e multi-browser (17) hanno il loro piano in [`docs/piani/`](docs/piani/README.md) (3 e 5).
 
 ## Altre idee
 
