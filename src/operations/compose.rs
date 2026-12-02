@@ -1,9 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use lopdf::{Document, Object, ObjectId};
 use serde::Deserialize;
 
 use crate::error::{PdfrsError, Result};
+use crate::operations::forms;
 
 /// References page `page` (1-indexed, as in the source document) of `source`
 /// (the index of the source document within the `docs` argument to [`compose`]).
@@ -28,9 +29,13 @@ pub fn compose(docs: Vec<Document>, layout: &[PageRef]) -> Result<Document> {
     let mut page_lookup: Vec<BTreeMap<u32, ObjectId>> = Vec::with_capacity(docs.len());
     let mut documents_objects = BTreeMap::new();
 
-    for mut doc in docs {
+    let mut forms_parts = Vec::new();
+    let mut field_names = HashSet::new();
+
+    for (index, mut doc) in docs.into_iter().enumerate() {
         doc.renumber_objects_with(max_id);
         max_id = doc.max_id + 1;
+        forms_parts.extend(forms::take_form(&mut doc, &mut field_names, index > 0));
 
         page_lookup.push(doc.get_pages());
         documents_objects.extend(doc.objects);
@@ -89,6 +94,7 @@ pub fn compose(docs: Vec<Document>, layout: &[PageRef]) -> Result<Document> {
         kids.push(Object::Reference(object_id));
     }
 
+    let kept: HashSet<ObjectId> = kids.iter().filter_map(|kid| kid.as_reference().ok()).collect();
     if let Ok(dictionary) = pages_object.as_dict() {
         let mut dictionary = dictionary.clone();
         dictionary.set("Count", kids.len() as u32);
@@ -100,10 +106,25 @@ pub fn compose(docs: Vec<Document>, layout: &[PageRef]) -> Result<Document> {
         let mut dictionary = dictionary.clone();
         dictionary.set("Pages", pages_id);
         dictionary.remove(b"Outlines");
+        match forms::merge_forms(forms_parts) {
+            Some(form) => dictionary.set("AcroForm", form),
+            None => {
+                dictionary.remove(b"AcroForm");
+            }
+        }
         document.objects.insert(catalog_id, Object::Dictionary(dictionary));
     }
 
     document.trailer.set("Root", catalog_id);
+    // The fields whose widgets were all on pages left out would stay in
+    // /Fields, keeping those widgets - and their pages' objects - alive.
+    let all_pages = page_lookup.iter().flat_map(|pages| pages.values().copied());
+    let leaving = forms::widgets_leaving(
+        &documents_objects,
+        all_pages.filter(|id| !kept.contains(id)),
+        kept.iter().copied(),
+    );
+    forms::prune_fields(&mut document, &leaving)?;
     // Every object of the sources was copied above, those only the pages
     // left out use too (their contents, images, fonts): without this they'd
     // stay in the file, unreferenced, and leaving pages out would not make

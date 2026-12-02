@@ -1230,6 +1230,433 @@ pub fn fill(doc: &mut Document, values: &BTreeMap<String, Option<FieldValue>>) -
     Ok(())
 }
 
+/// Draws the appearance of every field that has a widget without one.
+fn draw_missing(doc: &mut Document) -> Result<()> {
+    let mut fonts = Fonts::default();
+    for field in collect(doc) {
+        let Some(kind) = field.attrs.kind() else { continue };
+        if lacks_appearance(doc, &field) {
+            draw_field(doc, &field, kind, &mut fonts)?;
+        }
+    }
+    Ok(())
+}
+
+/// The Form XObject to draw for a widget (its normal appearance, in the
+/// state `/AS` names), and the matrix that puts it on the widget's
+/// `/Rect` - PDF 32000 12.5.5, as hayro draws it: the `/BBox` taken through
+/// `/Matrix`, and its bounding box scaled and moved onto the rectangle.
+/// `None` for a hidden widget, or one with nothing to draw.
+fn appearance_to_draw(doc: &mut Document, widget: ObjectId) -> Result<Option<(ObjectId, [f64; 6])>> {
+    let Ok(dict) = doc.get_dictionary(widget).cloned() else {
+        return Ok(None);
+    };
+    if int_at(doc, &dict, b"F").unwrap_or(0) & (F_HIDDEN | F_NO_VIEW) != 0 {
+        return Ok(None);
+    }
+    let Some(rect) = rect_of(doc, &dict) else {
+        return Ok(None);
+    };
+    let Some(normal) = dict_at(doc, &dict, b"AP").and_then(|ap| ap.get(b"N").ok()).cloned() else {
+        return Ok(None);
+    };
+    let chosen = match resolve(doc, &normal) {
+        Object::Stream(_) => normal.clone(),
+        Object::Dictionary(states) => {
+            let state = dict.get(b"AS").and_then(Object::as_name).unwrap_or(b"Off");
+            match states.get(state).or_else(|_| states.get(b"Off")) {
+                Ok(object) => object.clone(),
+                Err(_) => return Ok(None),
+            }
+        }
+        _ => return Ok(None),
+    };
+    let id = match chosen {
+        Object::Reference(id) => id,
+        Object::Stream(stream) => doc.add_object(stream),
+        _ => return Ok(None),
+    };
+    let (bbox, matrix) = {
+        let Ok(stream) = doc.get_object(id).and_then(Object::as_stream) else {
+            return Ok(None);
+        };
+        let bbox = numbers_at(doc, &stream.dict, b"BBox").unwrap_or_default();
+        let matrix = numbers_at(doc, &stream.dict, b"Matrix").unwrap_or_default();
+        (bbox, matrix)
+    };
+    let [bx0, by0, bx1, by1] = match bbox[..] {
+        [a, b, c, d] => [a, b, c, d],
+        _ => return Ok(None),
+    };
+    let [a, b, c, d, e, f] = match matrix[..] {
+        [a, b, c, d, e, f] => [a, b, c, d, e, f],
+        _ => [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    };
+    let corners = [(bx0, by0), (bx1, by0), (bx0, by1), (bx1, by1)].map(|(x, y)| (a * x + c * y + e, b * x + d * y + f));
+    let min_x = corners.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+    let max_x = corners.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
+    let min_y = corners.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+    let max_y = corners.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+    if max_x - min_x <= 0.0 || max_y - min_y <= 0.0 {
+        return Ok(None);
+    }
+    let sx = (rect[2] - rect[0]) / (max_x - min_x);
+    let sy = (rect[3] - rect[1]) / (max_y - min_y);
+    // Drawn with `Do`, so it has to say it's a Form.
+    if let Ok(stream) = doc.get_object_mut(id).and_then(Object::as_stream_mut) {
+        if !stream.dict.has(b"Subtype") {
+            stream.dict.set("Type", "XObject");
+            stream.dict.set("Subtype", "Form");
+        }
+    }
+    Ok(Some((
+        id,
+        [sx, 0.0, 0.0, sy, rect[0] - sx * min_x, rect[1] - sy * min_y],
+    )))
+}
+
+/// Takes `gone` out of the page's `/Annots` (a direct array, or one of its own).
+fn remove_annotations(doc: &mut Document, page_id: ObjectId, gone: &HashSet<ObjectId>) -> Result<()> {
+    let annots = doc.get_dictionary(page_id)?.get(b"Annots").ok().cloned();
+    let keep = |items: &[Object]| -> Vec<Object> {
+        items
+            .iter()
+            .filter(|item| item.as_reference().map(|id| !gone.contains(&id)).unwrap_or(true))
+            .cloned()
+            .collect()
+    };
+    match annots {
+        Some(Object::Reference(id)) => {
+            if let Ok(items) = doc.get_object(id).and_then(Object::as_array).map(|a| keep(a)) {
+                doc.get_object_mut(id)?.as_array_mut()?.clone_from(&items);
+            }
+        }
+        Some(Object::Array(items)) => {
+            let kept = keep(&items);
+            let page = doc.get_object_mut(page_id)?.as_dict_mut()?;
+            if kept.is_empty() {
+                page.remove(b"Annots");
+            } else {
+                page.set("Annots", kept);
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Whether node `id` of the field tree stays once `gone_nodes` (fields)
+/// and `gone_widgets` are taken out; trims its `/Kids` on the way. A field
+/// left without any kid goes too.
+fn keep_node(
+    doc: &mut Document,
+    id: ObjectId,
+    gone_nodes: &HashSet<ObjectId>,
+    gone_widgets: &HashSet<ObjectId>,
+    depth: usize,
+) -> bool {
+    if gone_nodes.contains(&id) || gone_widgets.contains(&id) {
+        return false;
+    }
+    let Ok(dict) = doc.get_dictionary(id) else { return false };
+    let kids = refs_at(doc, dict, b"Kids");
+    if kids.is_empty() || depth > MAX_DEPTH {
+        return true;
+    }
+    let mut kept = Vec::with_capacity(kids.len());
+    for kid in &kids {
+        if keep_node(doc, *kid, gone_nodes, gone_widgets, depth + 1) {
+            kept.push(Object::Reference(*kid));
+        }
+    }
+    if kept.len() != kids.len() {
+        if let Ok(dict) = doc.get_object_mut(id).and_then(Object::as_dict_mut) {
+            dict.set("Kids", kept.clone());
+        }
+    }
+    !kept.is_empty()
+}
+
+/// Takes fields and widgets out of the form's tree (and `/CO`); a form
+/// left without fields goes from the catalog.
+fn prune_tree(doc: &mut Document, gone_nodes: &HashSet<ObjectId>, gone_widgets: &HashSet<ObjectId>) -> Result<()> {
+    let Some((_, form)) = acroform(doc) else { return Ok(()) };
+    let roots = refs_at(doc, form, b"Fields");
+    let co = refs_at(doc, form, b"CO");
+    let mut kept = Vec::with_capacity(roots.len());
+    for root in roots {
+        if keep_node(doc, root, gone_nodes, gone_widgets, 0) {
+            kept.push(Object::Reference(root));
+        }
+    }
+    if kept.is_empty() {
+        doc.catalog_mut()?.remove(b"AcroForm");
+        return Ok(());
+    }
+    // A calculation of a field that's gone is dropped with it.
+    let still: HashSet<ObjectId> = collect(doc).iter().flat_map(|f| f.nodes.clone()).collect();
+    if let Some(form) = acroform_mut(doc) {
+        form.set("Fields", kept);
+        if form.has(b"CO") {
+            let co: Vec<Object> = co
+                .into_iter()
+                .filter(|id| still.contains(id))
+                .map(Object::Reference)
+                .collect();
+            form.set("CO", co);
+        }
+    }
+    Ok(())
+}
+
+/// Flattens the form: the fields named (all of them with `None`) are drawn
+/// into their pages' content as they look now and stop being fields - the
+/// widgets leave `/Annots`, the fields the tree, and the AcroForm the
+/// catalog once it has no field left. A widget without an appearance gets
+/// one first; a hidden one is dropped without being drawn. The pages' own
+/// content is wrapped, not decoded (see `content_scan.rs`).
+pub fn flatten(doc: &mut Document, names: Option<&[String]>) -> Result<()> {
+    let fields = collect(doc);
+    if let Some(names) = names {
+        if let Some(missing) = names.iter().find(|n| !fields.iter().any(|f| &&f.name == n)) {
+            return Err(invalid(format!("il modulo non ha il campo «{}»", missing)));
+        }
+    }
+    if acroform(doc).is_none() {
+        return Ok(());
+    }
+    draw_missing(doc)?;
+
+    let chosen: Vec<&RawField> = fields
+        .iter()
+        .filter(|f| names.is_none_or(|names| names.contains(&f.name)))
+        .collect();
+    let places = places(doc);
+    let mut gone_nodes = HashSet::new();
+    let mut gone_widgets = HashSet::new();
+    let mut by_page: BTreeMap<ObjectId, Vec<(usize, ObjectId)>> = BTreeMap::new();
+    for field in &chosen {
+        gone_nodes.extend(field.nodes.iter().copied());
+        for widget in &field.widgets {
+            gone_widgets.insert(*widget);
+            if let Some(place) = places.get(widget) {
+                by_page.entry(place.page_id).or_default().push((place.order, *widget));
+            }
+        }
+    }
+    // Widgets of the fields that stay are left alone, even on these pages.
+    for (page_id, mut widgets) in by_page {
+        widgets.sort();
+        let mut drawn = String::new();
+        for (_, widget) in &widgets {
+            let Some((xobject, m)) = appearance_to_draw(doc, *widget)? else {
+                continue;
+            };
+            if drawn.is_empty() {
+                super::stamp::materialize_inherited_resources(doc, page_id)?;
+            }
+            let name = format!("PdfrsFm{}", xobject.0);
+            doc.add_xobject(page_id, name.as_bytes(), xobject)?;
+            let m: Vec<String> = m.iter().map(|v| appearance::num(*v)).collect();
+            drawn.push_str(&format!("q {} cm /{} Do Q\n", m.join(" "), name));
+        }
+        let gone: HashSet<ObjectId> = widgets.iter().map(|(_, w)| *w).collect();
+        remove_annotations(doc, page_id, &gone)?;
+        if !drawn.is_empty() {
+            let original = doc.get_page_content(page_id);
+            let mut content = Vec::with_capacity(original.len() + drawn.len() + 8);
+            content.extend_from_slice(b"q\n");
+            content.extend_from_slice(&original);
+            content.extend_from_slice(b"\nQ\n");
+            content.extend_from_slice(drawn.as_bytes());
+            content_scan::set_page_content(doc, page_id, content)?;
+        }
+    }
+    prune_tree(doc, &gone_nodes, &gone_widgets)?;
+    // Nothing points at them any more: out of the file, rather than left
+    // for a later prune. Their appearances stay, drawn by the pages now.
+    for id in gone_widgets.iter().chain(gone_nodes.iter()) {
+        doc.objects.remove(id);
+    }
+    Ok(())
+}
+
+/// The annotations of a page among `objects` (`/Annots` direct or not).
+pub(crate) fn annotations_in(objects: &BTreeMap<ObjectId, Object>, page_id: ObjectId) -> Vec<ObjectId> {
+    let follow = |object: &Object| -> Option<Object> {
+        match object {
+            Object::Reference(id) => objects.get(id).cloned(),
+            other => Some(other.clone()),
+        }
+    };
+    let Some(Object::Dictionary(page)) = objects.get(&page_id) else {
+        return Vec::new();
+    };
+    match page.get(b"Annots").ok().and_then(follow) {
+        Some(Object::Array(items)) => items.iter().filter_map(|i| i.as_reference().ok()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The annotations only on the pages that go (`gone`), not also on one
+/// that stays (`kept`): what `prune_fields` takes out.
+pub(crate) fn widgets_leaving(
+    objects: &BTreeMap<ObjectId, Object>,
+    gone: impl IntoIterator<Item = ObjectId>,
+    kept: impl IntoIterator<Item = ObjectId>,
+) -> HashSet<ObjectId> {
+    let staying: HashSet<ObjectId> = kept.into_iter().flat_map(|p| annotations_in(objects, p)).collect();
+    gone.into_iter()
+        .flat_map(|p| annotations_in(objects, p))
+        .filter(|a| !staying.contains(a))
+        .collect()
+}
+
+/// For split and compose with pages left out: the widgets that were on
+/// them (`gone`) leave the form, and so do the fields left without any
+/// widget, which `/Fields` would otherwise keep in the file. Call before
+/// `prune_objects`.
+pub(crate) fn prune_fields(doc: &mut Document, gone: &HashSet<ObjectId>) -> Result<()> {
+    if gone.is_empty() {
+        return Ok(());
+    }
+    prune_tree(doc, &HashSet::new(), gone)
+}
+
+/// One source's form, as merge and compose carry it over.
+pub(crate) struct FormParts {
+    form: Dictionary,
+    dr: Dictionary,
+    fields: Vec<Object>,
+}
+
+/// Takes `doc`'s form for a merge (after renumbering, before its objects
+/// join the others'). With `rename`, a root field whose name an earlier
+/// document already uses (`taken`) is renamed with a suffix (`_2`, `_3`…),
+/// so the same form merged twice stays two sets of fields, and the first
+/// document's names - and the values pending on them - don't change.
+pub(crate) fn take_form(doc: &mut Document, taken: &mut HashSet<String>, rename: bool) -> Option<FormParts> {
+    let (_, form) = acroform(doc)?;
+    let form = form.clone();
+    let roots = refs_at(doc, &form, b"Fields");
+    // The resource dictionaries resolved, their entries as they are: every
+    // object of every source goes into the merged file.
+    let mut dr = Dictionary::new();
+    if let Some(found) = dict_at(doc, &form, b"DR") {
+        for (key, value) in found.iter() {
+            let value = match resolve(doc, value) {
+                Object::Dictionary(d) => Object::Dictionary(d.clone()),
+                _ => value.clone(),
+            };
+            dr.set(key.clone(), value);
+        }
+    }
+    let mut renamed: HashMap<String, String> = HashMap::new();
+    for root in &roots {
+        let Some(name) = doc
+            .get_dictionary(*root)
+            .ok()
+            .and_then(|d| d.get(b"T").ok())
+            .and_then(|t| text_of(doc, t))
+        else {
+            continue;
+        };
+        if let Some(new) = renamed.get(&name) {
+            if *new != name {
+                if let Ok(dict) = doc.get_object_mut(*root).and_then(Object::as_dict_mut) {
+                    dict.set("T", text_string(new));
+                }
+            }
+            continue;
+        }
+        let mut new = name.clone();
+        if rename && taken.contains(&name) {
+            let mut n = 2;
+            while taken.contains(&format!("{}_{}", name, n))
+                || renamed.values().any(|v| *v == format!("{}_{}", name, n))
+            {
+                n += 1;
+            }
+            new = format!("{}_{}", name, n);
+            if let Ok(dict) = doc.get_object_mut(*root).and_then(Object::as_dict_mut) {
+                dict.set("T", text_string(&new));
+            }
+        }
+        renamed.insert(name, new);
+    }
+    taken.extend(renamed.into_values());
+    Some(FormParts {
+        form,
+        dr,
+        fields: roots.into_iter().map(Object::Reference).collect(),
+    })
+}
+
+/// The forms of the sources as one: the first's dictionary, every source's
+/// fields, the resources together (the first name wins), `/NeedAppearances`
+/// if any had it. The XFA of one form doesn't describe the others: with
+/// more than one, it goes.
+pub(crate) fn merge_forms(parts: Vec<FormParts>) -> Option<Dictionary> {
+    let many = parts.len() > 1;
+    let mut parts = parts.into_iter();
+    let first = parts.next()?;
+    let mut form = first.form;
+    let mut fields = first.fields;
+    let mut dr = first.dr;
+    let flag = |form: &Dictionary| form.get(b"NeedAppearances").and_then(Object::as_bool).unwrap_or(false);
+    let sig = |form: &Dictionary| form.get(b"SigFlags").and_then(Object::as_i64).unwrap_or(0);
+    let mut need = flag(&form);
+    let mut sig_flags = sig(&form);
+    let mut co: Vec<Object> = form.get(b"CO").and_then(Object::as_array).cloned().unwrap_or_default();
+    for part in parts {
+        fields.extend(part.fields);
+        need |= flag(&part.form);
+        sig_flags |= sig(&part.form);
+        co.extend(
+            part.form
+                .get(b"CO")
+                .and_then(Object::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        );
+        if !form.has(b"DA") {
+            if let Ok(da) = part.form.get(b"DA") {
+                form.set("DA", da.clone());
+            }
+        }
+        for (category, entries) in part.dr.iter() {
+            match (dr.get_mut(category), entries) {
+                (Ok(Object::Dictionary(mine)), Object::Dictionary(theirs)) => {
+                    for (name, value) in theirs.iter() {
+                        if !mine.has(name) {
+                            mine.set(name.clone(), value.clone());
+                        }
+                    }
+                }
+                (Err(_), _) => dr.set(category.clone(), entries.clone()),
+                _ => {}
+            }
+        }
+    }
+    form.set("Fields", fields);
+    if !dr.is_empty() {
+        form.set("DR", dr);
+    }
+    if need {
+        form.set("NeedAppearances", true);
+    }
+    if sig_flags != 0 {
+        form.set("SigFlags", sig_flags);
+    }
+    if !co.is_empty() {
+        form.set("CO", co);
+    }
+    if many {
+        form.remove(b"XFA");
+    }
+    Some(form)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -1760,6 +2187,187 @@ pub(crate) mod tests {
         if let Ok(dir) = std::env::var("PDFRS_FORMS_OUT") {
             doc.save(std::path::Path::new(&dir).join("forms-filled.pdf")).unwrap();
         }
+    }
+
+    fn fixture() -> Document {
+        Document::load(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/forms.pdf")).unwrap()
+    }
+
+    fn saved(doc: &mut Document) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        bytes
+    }
+
+    fn widget_count(doc: &Document) -> usize {
+        doc.objects
+            .values()
+            .filter(|o| o.as_dict().map(is_widget).unwrap_or(false))
+            .count()
+    }
+
+    fn filled_fixture() -> Document {
+        let mut doc = fixture();
+        let mut values = BTreeMap::new();
+        values.insert("nome".to_string(), text("Mario Rossi"));
+        values.insert("privacy".to_string(), Some(FieldValue::Bool(true)));
+        values.insert("data".to_string(), text("02/12/2026"));
+        fill(&mut doc, &values).unwrap();
+        doc
+    }
+
+    #[test]
+    fn flattening_draws_the_fields_into_the_pages_and_drops_the_form() {
+        let mut doc = filled_fixture();
+        flatten(&mut doc, None).unwrap();
+        assert!(form_of(&doc).fields.is_empty());
+        assert!(!doc.catalog().unwrap().has(b"AcroForm"));
+        for (_, page_id) in doc.get_pages() {
+            let annots = refs_at(&doc, doc.get_dictionary(page_id).unwrap(), b"Annots");
+            assert!(annots.is_empty(), "no widget left on the page");
+        }
+        let content = String::from_utf8_lossy(&doc.get_page_content(doc.get_pages()[&1])).into_owned();
+        assert!(content.contains(" Do Q"), "{}", content);
+    }
+
+    #[test]
+    fn flattening_some_fields_keeps_the_others() {
+        let mut doc = filled_fixture();
+        assert!(flatten(&mut doc, Some(&["nessuno".to_string()])).is_err());
+        flatten(&mut doc, Some(&["nome".to_string(), "data".to_string()])).unwrap();
+        let report = form_of(&doc);
+        assert!(report.fields.iter().all(|f| f.name != "nome" && f.name != "data"));
+        assert_eq!(report.fields.len(), 9);
+        assert_eq!(field(&report, "privacy").value, text("Si"));
+        // Still fillable.
+        fill_one(&mut doc, "email", text("a@b.it")).unwrap();
+    }
+
+    #[cfg(feature = "preview")]
+    #[test]
+    fn a_flattened_page_looks_the_same() {
+        use crate::operations::preview::PreviewDocument;
+
+        let render = |doc: &mut Document, page: u32| {
+            let preview = PreviewDocument::new(saved(doc)).unwrap();
+            preview.render_pixels(page, 1.0).unwrap()
+        };
+        let mut doc = filled_fixture();
+        let before = [render(&mut doc, 1), render(&mut doc, 2)];
+        flatten(&mut doc, None).unwrap();
+        let after = [render(&mut doc, 1), render(&mut doc, 2)];
+        for (b, a) in before.iter().zip(after.iter()) {
+            assert_eq!((b.0, b.1), (a.0, a.1));
+            let different =
+                b.2.chunks(4)
+                    .zip(a.2.chunks(4))
+                    .filter(|(x, y)| x.iter().zip(y.iter()).any(|(p, q)| (*p as i32 - *q as i32).abs() > 8));
+            let ink = b.2.chunks(4).filter(|p| p[0] < 128).count();
+            assert!(ink > 100, "something is drawn");
+            assert!(different.count() * 100 < ink, "drawn the same");
+        }
+    }
+
+    #[test]
+    fn merging_the_same_form_twice_keeps_two_sets_of_fields() {
+        let first = filled_fixture();
+        let second = filled_fixture();
+        let mut merged = crate::operations::merge::merge(vec![first, second]).unwrap();
+        let report = form_of(&merged);
+        assert_eq!(report.fields.len(), 22);
+        assert_eq!(field(&report, "nome").value, text("Mario Rossi"));
+        assert_eq!(field(&report, "nome_2").value, text("Mario Rossi"));
+        assert_eq!(field(&report, "nome_2").widgets[0].page, 3);
+        assert_eq!(
+            field(&report, "data_2")
+                .widgets
+                .iter()
+                .map(|w| w.page)
+                .collect::<Vec<_>>(),
+            vec![3, 4]
+        );
+        // Filled apart.
+        fill_one(&mut merged, "nome_2", text("Anna")).unwrap();
+        let report = form_of(&merged);
+        assert_eq!(field(&report, "nome").value, text("Mario Rossi"));
+        assert_eq!(field(&report, "nome_2").value, text("Anna"));
+        // And a document without a form merges with one that has it.
+        let plain = multi_page_document(1);
+        let merged = crate::operations::merge::merge(vec![plain, fixture()]).unwrap();
+        assert_eq!(form_of(&merged).fields.len(), 11);
+    }
+
+    #[test]
+    fn compose_and_split_leave_no_orphan_fields() {
+        use crate::operations::compose::{compose, PageRef};
+        use crate::operations::split::{split, PageRange};
+
+        // Page 2 only: of the fields, just "data" has a widget there.
+        let only_second = compose(vec![filled_fixture()], &[PageRef { source: 0, page: 2 }]).unwrap();
+        let report = form_of(&only_second);
+        assert_eq!(
+            report.fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            vec!["data"]
+        );
+        assert_eq!(field(&report, "data").widgets.len(), 1);
+        assert_eq!(
+            widget_count(&only_second),
+            1,
+            "the other widgets are gone from the file"
+        );
+
+        // Page 1 only: "data" keeps its first widget.
+        let only_first = compose(vec![filled_fixture()], &[PageRef { source: 0, page: 1 }]).unwrap();
+        let report = form_of(&only_first);
+        assert_eq!(report.fields.len(), 11);
+        assert_eq!(field(&report, "data").widgets.len(), 1);
+        assert_eq!(widget_count(&only_first), 13);
+
+        let parts = split(&filled_fixture(), &[PageRange { start: 2, end: 2 }]).unwrap();
+        let report = form_of(&parts[0]);
+        assert_eq!(
+            report.fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            vec!["data"]
+        );
+        assert_eq!(widget_count(&parts[0]), 1);
+        // Reordered, nothing is lost.
+        let both = compose(
+            vec![filled_fixture()],
+            &[PageRef { source: 0, page: 2 }, PageRef { source: 0, page: 1 }],
+        )
+        .unwrap();
+        assert_eq!(form_of(&both).fields.len(), 11);
+        assert_eq!(widget_count(&both), 14);
+    }
+
+    #[test]
+    fn n_up_and_booklet_keep_the_values_drawn() {
+        let sheet = crate::operations::nup::nup(&filled_fixture(), Default::default()).unwrap();
+        assert!(!sheet.catalog().unwrap().has(b"AcroForm"));
+        assert_eq!(widget_count(&sheet), 0);
+        let booklet = crate::operations::booklet::booklet(&filled_fixture(), Default::default()).unwrap();
+        assert!(!booklet.catalog().unwrap().has(b"AcroForm"));
+        // The value is in the drawing: one of the Forms shows it.
+        let shows_value = booklet.objects.values().filter_map(|o| o.as_stream().ok()).any(|s| {
+            let data = s.decompressed_content().unwrap_or_else(|_| s.content.clone());
+            // "Mario" in WinAnsi, as a hex string.
+            String::from_utf8_lossy(&data).contains("<4D6172696F")
+        });
+        assert!(shows_value);
+    }
+
+    #[test]
+    fn a_form_with_restrictions_is_filled_and_encrypted_again() {
+        use crate::operations::crypto;
+
+        let mut original = fixture();
+        crypto::encrypt(&mut original, "proprietario", "", Default::default()).unwrap();
+        let original = saved(&mut original);
+        let mut doc = crypto::load_decrypted(&original, "").unwrap();
+        fill_one(&mut doc, "nome", text("Cifrato")).unwrap();
+        crypto::restore_encryption(&original, &mut doc).unwrap();
+        let again = crypto::load_decrypted(&saved(&mut doc), "").unwrap();
+        assert_eq!(field(&form_of(&again), "nome").value, text("Cifrato"));
     }
 
     #[cfg(feature = "preview")]

@@ -9,7 +9,7 @@ import init, {
   merge_pdfs, split_pdf, rotate_pages, compose_pdf, encrypt_pdf, decrypt_pdf, read_permissions, restore_encryption,
   watermark_pdf, watermark_image_pdf, page_labels_pdf, blank_page_pdf, page_sizes, crop_pages, page_boxes,
   is_password_protected, page_count, read_metadata, write_metadata,
-  read_outline, write_outline, list_images, move_images, remove_images, annotate_pdf, read_form, fill_form,
+  read_outline, write_outline, list_images, move_images, remove_images, annotate_pdf, read_form, fill_form, flatten_form,
   nup_pdf, booklet_pdf, render_page_preview, PreviewDocument, image_to_pdf, extract_image,
 } from "pdfrs.js/full"; // oppure "pdfrs.js/core", senza le tre funzioni della build "full"
 
@@ -22,13 +22,15 @@ Chiamarle così, direttamente sul thread principale, **blocca la UI** per la dur
 
 Concatena le pagine di più PDF, nell'ordine dell'array, in un unico PDF.
 
+I moduli (AcroForm) di tutti i file diventano uno: i campi di ognuno, le risorse insieme (`/DR`, vince il primo nome), `/NeedAppearances` se uno l'aveva. Un campo di radice con un nome già usato da un file precedente si rinomina con un suffisso (`nome_2`, `nome_3`…), così lo stesso modulo unito due volte resta due serie di campi e i nomi del primo file non cambiano. Con più moduli l'XFA si toglie (descriverebbe solo il primo).
+
 ```ts
 const merged = await merge_pdfs([bytesA, bytesB]);
 ```
 
 ## `split_pdf(file: Uint8Array, ranges): Promise<Uint8Array[]>`
 
-Divide un PDF in più PDF, uno per ogni range richiesto. `ranges` è un array di oggetti `{ start, end }`, **1-indicizzati e inclusivi**.
+Divide un PDF in più PDF, uno per ogni range richiesto. `ranges` è un array di oggetti `{ start, end }`, **1-indicizzati e inclusivi**. Ogni parte tiene i campi del modulo che hanno un widget nelle sue pagine; gli altri escono dal file.
 
 ```ts
 const parts = await split_pdf(bytes, [
@@ -47,7 +49,7 @@ const rotated = await rotate_pages(bytes, [{ page: 1, degrees: 90 }]);
 
 ## `compose_pdf(sources: Uint8Array[], layout): Promise<Uint8Array>`
 
-Costruisce un nuovo PDF scegliendo pagine da più PDF sorgente, in qualsiasi ordine (riordino, interleaving, pagine ripetute). `layout` è un array di `{ source, page }`, dove `source` è l'indice del file dentro `sources` e `page` è il numero di pagina (1-indicizzato) in quel documento sorgente.
+Costruisce un nuovo PDF scegliendo pagine da più PDF sorgente, in qualsiasi ordine (riordino, interleaving, pagine ripetute). `layout` è un array di `{ source, page }`, dove `source` è l'indice del file dentro `sources` e `page` è il numero di pagina (1-indicizzato) in quel documento sorgente. I moduli si uniscono come in `merge_pdfs`; i campi senza widget nelle pagine scelte escono dal file.
 
 ```ts
 // pagina 1 del secondo file, poi pagina 2 e pagina 1 del primo file
@@ -277,6 +279,12 @@ Il modulo del PDF (AcroForm): `{ fields, xfa, needAppearances, signed, scripts }
 Compila il modulo. `values` va dai nomi completi ai valori: una stringa (testo, la scelta di un menu, lo stato acceso di una casella o di un radio), un array di stringhe (un elenco), `true`/`false` (una casella) o `null` (svuota, spegne). Si controlla tutto prima di scrivere: un nome sconosciuto, un campo in sola lettura, un pulsante o una firma, una scelta che il campo non ha (salvo un menu modificabile), un testo oltre `/MaxLen`, e non cambia niente.
 
 Scrive `/V` (testo in PDFDocEncoding, o UTF-16 se serve), `/AS` sui widget di caselle e radio, `/I` per gli elenchi, e **disegna gli aspetti** (`/AP /N`) dei campi compilati e di quelli che non ne hanno: `/NeedAppearances` non basta, molti lettori (e hayro, che fa le anteprime) lo ignorano. Il testo è in un font standard (Helvetica, Times o Courier, scelto dal `/DA`; Helvetica per font incorporati o sconosciuti) con WinAnsiEncoding: i caratteri fuori diventano `?` nell'aspetto, il valore in `/V` resta intero. Dimensione 0 = la più grande che sta (a capo nei campi multilinea); comb, password (asterischi), allineamento, sfondo e bordo di `/MK` e `/MK /R` sono rispettati. Un elenco disegna le righe visibili con le scelte evidenziate. Caselle e radio con i loro aspetti cambiano solo `/AS`; senza aspetti ricevono un segno ZapfDingbats (`/MK /CA`, o ✔ e ●). Un modulo XFA ibrido perde l'XFA.
+
+## `flatten_form(file: Uint8Array, names?: string[] | null): Promise<Uint8Array>`
+
+Appiattisce il modulo: i campi in `names` (nomi completi; tutti se `null` o assente) si disegnano nel contenuto delle loro pagine come si vedono e smettono di essere campi. Ogni aspetto diventa un Form XObject disegnato sopra il contenuto (che non si decodifica, si avvolge in `q … Q`), con la matrice con cui lo disegnano i lettori; un widget senza aspetto lo riceve prima, uno nascosto sparisce senza disegno. Widget e campi escono dal file, e l'AcroForm dal catalogo quando non resta nessun campo. Un nome sconosciuto non cambia niente.
+
+N per foglio (`nup_pdf`) e libretto (`booklet_pdf`) appiattiscono il modulo prima di comporre: i fogli sono pagine nuove, senza widget, e i valori sparirebbero.
 
 ## `read_outline(file: Uint8Array): Promise<OutlineEntry[]>`
 
