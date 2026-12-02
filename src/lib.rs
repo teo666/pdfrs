@@ -446,6 +446,34 @@ pub async fn compress_images(file: Uint8Array, options: JsValue) -> std::result:
     Ok(out)
 }
 
+/// Takes away what lies under `areas` - an array of `{ page, x, y, width,
+/// height }`, fractions of the page as shown (its visible part, `/Rotate`
+/// applied, from the top-left corner) - and fills them: text glyph by glyph
+/// (the rest of the line stays where it was), images (the pixels under an
+/// area painted over), inline images, paths wholly under an area,
+/// annotations touching one. `options`: `{ fill?: [r, g, b] (0-1, black),
+/// annotations?: true, scrub?: true }` (scrub: XMP metadata, `/PieceInfo`,
+/// page thumbnails). The file is written anew, with nothing unreachable
+/// left: no earlier revision survives. Returns `{ bytes, pages, warnings }`:
+/// per page what went (`glyphs`, `images`, `inlineImages`, `paths`,
+/// `annotations`), and `[{ page, kind }]` for what couldn't be done exactly.
+/// Expects decrypted bytes.
+#[cfg(all(feature = "preview", feature = "image-import"))]
+#[wasm_bindgen]
+pub async fn redact_pdf(file: Uint8Array, areas: JsValue, options: JsValue) -> std::result::Result<JsValue, JsValue> {
+    let areas: Vec<operations::redact::RedactArea> = parse_options(areas)?;
+    let options: operations::redact::RedactOptions = if options.is_undefined() || options.is_null() {
+        Default::default()
+    } else {
+        parse_options(options)?
+    };
+    let (mut doc, report) = operations::redact::redact(&file.to_vec(), &areas, &options)?;
+    let bytes = save(&mut doc)?;
+    let out = serde_wasm_bindgen::to_value(&report).map_err(|err| PdfrsError::Options(err.to_string()))?;
+    js_sys::Reflect::set(&out, &"bytes".into(), &bytes.into())?;
+    Ok(out)
+}
+
 /// A PDF's outline (bookmarks) as a flat list in reading order: `[{ title,
 /// level, page?, top?, open }]` - `level` 1 for the top, `page` 1-based and
 /// absent for an entry pointing outside the document. Empty when there is none.

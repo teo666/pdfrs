@@ -2043,6 +2043,52 @@ async function main() {
     );
   });
 
+  // --- Redaction: marks are pending and undoable; an export applies them
+  // anyway; applyRedactions takes the text out of the file, as one undo step.
+  results["redaction: marks from a search, export applies them, applyRedactions takes the text out"] = await page.evaluate(
+    async (bytes) => {
+      const { PdfDocument } = window.__pdfModel;
+      const doc = await PdfDocument.open(new Uint8Array(bytes));
+      const found = (await doc.searchText("test")).filter((m) => m.page === 2);
+      const marked = doc.markMatches(found);
+      const pending = doc.hasPendingChanges() && doc.redactionMarks().length === 1;
+
+      // Exported with the mark not applied: the word is gone all the same.
+      const exported = await PdfDocument.open(await doc.exportBytes());
+      const inExport = (await exported.searchText("test")).map((m) => m.page).join();
+
+      const extra = doc.addRedaction(3, { x: 0.5, y: 0.5, width: 0.1, height: 0.1 });
+      doc.removeRedaction(extra);
+      const report = await doc.applyRedactions();
+      const left = (await doc.searchText("test")).map((m) => m.page).join();
+      const pageText = (await doc.getPageText(2)).text;
+      const step = doc.history().at(-1);
+      doc.undo();
+      const back = (await doc.searchText("test")).length;
+
+      let empty = false;
+      try {
+        doc.addRedaction(1, { x: 2, y: 2, width: 0.1, height: 0.1 });
+      } catch {
+        empty = true;
+      }
+      return (
+        marked === 1 &&
+        pending &&
+        inExport === "1,3,4" &&
+        report.pages.length === 1 &&
+        report.pages[0].glyphs >= 4 &&
+        left === "1,3,4" &&
+        pageText.includes("page") &&
+        step.label === "Oscura (pagina 2)" &&
+        doc.redactionMarks().length === 1 && // undone: the mark is back, pending
+        back === 4 &&
+        empty
+      ) || { marked, pending, inExport, report, left, pageText, label: step.label, back, empty };
+    },
+    fourPagesBytes,
+  );
+
   results["annotations are pending, undoable edits with readable history labels"] = await page.evaluate(
     async (bytes) => {
       const { PdfDocument } = window.__pdfModel;
