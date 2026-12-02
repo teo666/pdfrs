@@ -1034,6 +1034,52 @@ export class PdfDocument {
   }
 
   /**
+   * Duplicates `ids` - one page, or a block of pages next to each other in
+   * the order shown - and puts the copies right after the block: 3-5 become
+   * 3 4 5 3 4 5. Each copy is the page as it's shown: its pending rotation
+   * and the signatures, images and text placed on it come along (a copy of
+   * a signature put on every page is a copy of its own, not one more of the
+   * group); a mark for deletion doesn't. One undo step. Returns the copies'
+   * ids, in order. Throws if the pages aren't next to each other.
+   */
+  async duplicatePages(ids: PageId[]): Promise<PageId[]> {
+    const wanted = new Set(this.distinctPages(ids));
+    if (wanted.size === 0) return [];
+    const positions = this.order.map((id, index) => (wanted.has(id) ? index : -1)).filter((index) => index >= 0);
+    const first = positions[0] as number;
+    const last = positions[positions.length - 1] as number;
+    if (last - first + 1 !== positions.length) throw new Error("si duplicano solo pagine una dopo l'altra");
+    const block = this.order.slice(first, last + 1);
+    // The pages as they are in the baseline: compose_pdf leaves the
+    // outline behind, so the copies don't bring its entries twice.
+    const copy = await compose_pdf(
+      [this.bytes],
+      block.map((id) => ({ source: 0, page: id })),
+    );
+    const label =
+      block.length === 1 ? `Duplica la pagina ${first + 1}` : `Duplica le pagine ${first + 1}-${last + 1}`;
+    const copies = await this.insertPages(copy, last + 1, label, {
+      type: "duplicatePages",
+      params: { count: block.length, position: first + 1 },
+    });
+    // What's pending on each page goes with its copy. Done after the step
+    // is recorded: undo goes back to before the insert, and the state redo
+    // brings back has them.
+    block.forEach((id, index) => {
+      const target = copies[index] as PageId;
+      const degrees = this.rotations.get(id);
+      if (degrees) this.rotations.set(target, degrees);
+    });
+    for (const annotation of [...this.annotationsById.values()]) {
+      const index = block.indexOf(annotation.page);
+      if (index === -1) continue;
+      const id = this.nextAnnotationId++;
+      this.annotationsById.set(id, { ...annotation, id, page: copies[index] as PageId, group: null });
+    }
+    return copies;
+  }
+
+  /**
    * A new PDF made of just these pages, in the order given, each with its
    * pending rotation and annotations applied - what "extract these pages"
    * should produce.
