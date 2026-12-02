@@ -109,6 +109,8 @@ const idleWorkers: Worker[] = [];
 const queue: RenderJob[] = [];
 /** What each worker holds, as the main thread decided it: the worker only ever does as told. */
 const held = new Map<Worker, number[]>();
+// How big each worker's wasm memory was at its last answer.
+const wasmOf = new Map<Worker, number>();
 
 // A document is known by its bytes' identity: the same Uint8Array is the same
 // document. Callers must not change a buffer in place after rendering from
@@ -245,6 +247,7 @@ function dispatch(worker: Worker, job: RenderJob, key: number): void {
     idleWorkers.push(worker);
 
     const response = event.data;
+    if (response.wasmBytes !== undefined) wasmOf.set(worker, response.wasmBytes);
     const counted = ramp.get(key);
     if (counted) counted.doneSinceCopy += 1;
     if (response.ok) {
@@ -402,4 +405,33 @@ export function pageTextOnPool(bytes: Uint8Array, page: number): Promise<TextRun
   });
   pump();
   return done;
+}
+
+/** The preview workers running, and their wasm memory together (as of their last answers). */
+export function poolMemory(): { workers: number; wasmBytes: number } {
+  let wasmBytes = 0;
+  for (const worker of workers) wasmBytes += wasmOf.get(worker) ?? 0;
+  return { workers: workers.length, wasmBytes };
+}
+
+/**
+ * Stops the preview workers that have nothing in hand, giving their wasm
+ * memory back (it never shrinks otherwise): the documents they held are
+ * sent again when needed, and the pool grows again as it does at the start.
+ * Returns how many were stopped.
+ */
+export function stopIdleWorkers(): number {
+  const stopping = idleWorkers.splice(0);
+  for (const worker of stopping) {
+    worker.terminate();
+    workers.splice(workers.indexOf(worker), 1);
+    held.delete(worker);
+    wasmOf.delete(worker);
+  }
+  if (workers.length === 0) {
+    clearTimeout(releaseTimer);
+    ramp.clear();
+  }
+  window.__pdfrsLastPreviewPoolSize = workers.length;
+  return stopping.length;
 }

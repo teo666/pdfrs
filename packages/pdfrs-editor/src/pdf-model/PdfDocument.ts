@@ -152,6 +152,15 @@ interface DocumentSnapshot {
 }
 
 /** The JPEG a page was made from, and the page it was put on: kept so the page can be made again on another one. */
+/** What a document holds in memory, in bytes (see `PdfDocument.memoryUsage`). */
+export interface DocumentMemory {
+  document: number;
+  history: number;
+  previews: number;
+  pageImages: number;
+  images: number;
+}
+
 export interface PhotoSource {
   jpeg: Uint8Array;
   options: ImagePageOptions;
@@ -318,7 +327,7 @@ export class PdfDocument {
   // with the baseline it was drawn from: any other baseline makes it stale.
   // Not in the snapshots - too heavy to keep a history of - so an undo draws
   // the page on show again.
-  private readonly imageCache = new Map<string, { bytes: Uint8Array; image: Promise<ImageBitmap> }>();
+  private readonly imageCache = new Map<string, { bytes: Uint8Array; image: Promise<ImageBitmap>; size?: number }>();
   // Each page's text as read (`getPageText`), with the baseline it was read
   // from: any other baseline makes it stale. Not in the snapshots: it's
   // read again when asked, as the previews are.
@@ -733,6 +742,49 @@ export class PdfDocument {
     while (this.undoStack.length > index && this.undo()) moved = true;
     while (this.undoStack.length < index && this.redo()) moved = true;
     return moved;
+  }
+
+  /**
+   * How much memory this document holds, in bytes, by what it's for: the
+   * file (`document`), the earlier and later states undo and redo keep
+   * (`history`: every edit applied at once keeps the whole file as it was),
+   * the thumbnails as PNG (`previews`), pages shown big as bitmaps
+   * (`pageImages`), and pictures waiting to be placed or turned into pages
+   * (`images`). A buffer shared between states is counted once; `seen`
+   * carries that across documents (pass the same set to each). What the
+   * workers hold is apart: see `engineMemory`.
+   */
+  memoryUsage(seen: Set<object> = new Set()): DocumentMemory {
+    const count = (buffer: Uint8Array | undefined) => {
+      if (!buffer || seen.has(buffer)) return 0;
+      seen.add(buffer);
+      return buffer.byteLength;
+    };
+    const usage: DocumentMemory = { document: 0, history: 0, previews: 0, pageImages: 0, images: 0 };
+    usage.document = count(this.bytes);
+    for (const png of this.previewCache.values()) usage.previews += count(png);
+    for (const entry of this.imageCache.values()) usage.pageImages += entry.size ?? 0;
+    for (const asset of this.assets.values()) usage.images += count(asset.pixels);
+    for (const photo of this.photos.values()) usage.images += count(photo.jpeg);
+    for (const state of [...this.undoStack, ...this.redoStack]) {
+      usage.history += count(state.bytes);
+      for (const png of state.previewCache.values()) usage.history += count(png);
+    }
+    return usage;
+  }
+
+  /**
+   * Gives back what can be had again: the undo and redo history (it can't:
+   * the steps go - the current state, pending edits and all, stays) and the
+   * pages shown big (drawn again when shown). Returns how many bytes that
+   * was, as `memoryUsage` counted them.
+   */
+  releaseMemory(): number {
+    const before = this.memoryUsage();
+    this.clearHistory();
+    for (const key of [...this.imageCache.keys()]) this.dropImage(key);
+    const after = this.memoryUsage();
+    return before.history + before.pageImages - after.history - after.pageImages;
   }
 
   /** Drops the undo/redo history, keeping the current state - e.g. to release the baselines it pins. */
@@ -2363,7 +2415,14 @@ export class PdfDocument {
     let entry = this.imageCache.get(key);
     if (entry?.bytes !== this.bytes) {
       if (entry) this.dropImage(key);
-      const created = { bytes: this.bytes, image: renderPageBitmapOnPool(this.bytes, id, scale) };
+      const created: { bytes: Uint8Array; image: Promise<ImageBitmap>; size?: number } = {
+        bytes: this.bytes,
+        image: renderPageBitmapOnPool(this.bytes, id, scale),
+      };
+      created.image.then(
+        (bitmap) => (created.size = bitmap.width * bitmap.height * 4),
+        () => {},
+      );
       created.image.catch(() => {
         if (this.imageCache.get(key) === created) this.imageCache.delete(key);
       });

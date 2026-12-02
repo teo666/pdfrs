@@ -92,12 +92,17 @@ const FULL_METHODS = new Set([
 // receive the binary already compiled in their init message, so they skip
 // the fetch + compile; any other worker fetches it itself.
 let fullModule: Promise<Record<string, (...args: unknown[]) => Promise<unknown>>> | null = null;
+// The two modules' memories, once they're set up: reported with every
+// answer (see `WorkerResponse.wasmBytes`).
+let coreMemory: WebAssembly.Memory | undefined;
+let fullMemory: WebAssembly.Memory | undefined;
+const wasmBytes = () => (coreMemory?.buffer.byteLength ?? 0) + (fullMemory?.buffer.byteLength ?? 0);
 let precompiledFull: WebAssembly.Module | undefined;
 
 function loadFull(): Promise<Record<string, (...args: unknown[]) => Promise<unknown>>> {
   if (!fullModule) {
     fullModule = import("pdfrs.js/full").then(async (mod) => {
-      await mod.default(precompiledFull ? { module_or_path: precompiledFull } : undefined);
+      fullMemory = (await mod.default(precompiledFull ? { module_or_path: precompiledFull } : undefined)).memory;
       return mod as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
     });
   }
@@ -193,6 +198,10 @@ async function callMethod(method: string, args: unknown[]): Promise<unknown> {
 // This only gates the *core* module - the full module (if/when loaded) awaits
 // its own init inside `loadFull()`, independently.
 let readyResolve!: (value: unknown) => void;
+const keepCoreMemory = <T extends { memory: WebAssembly.Memory }>(output: T): T => {
+  coreMemory = output.memory;
+  return output;
+};
 const ready = new Promise<unknown>((resolve) => {
   readyResolve = resolve;
 });
@@ -205,9 +214,9 @@ self.onmessage = async (event: MessageEvent<WorkerInitMessage | WorkerRequest>) 
       for (const key of data.keys) letGo(key);
     } else if (data.type === "wasm-module") {
       precompiledFull = data.fullModule;
-      readyResolve(init({ module_or_path: data.module }));
+      readyResolve(init({ module_or_path: data.module }).then(keepCoreMemory));
     } else {
-      readyResolve(init());
+      readyResolve(init().then(keepCoreMemory));
     }
     return;
   }
@@ -223,10 +232,15 @@ self.onmessage = async (event: MessageEvent<WorkerInitMessage | WorkerRequest>) 
   try {
     await ready;
     const result = await callMethod(method, args);
-    const response: WorkerResponse = { id, ok: true, result };
+    const response: WorkerResponse = { id, ok: true, result, wasmBytes: wasmBytes() };
     self.postMessage(response, { transfer: collectTransferables(result) });
   } catch (err) {
-    const response: WorkerResponse = { id, ok: false, error: err instanceof Error ? err.message : String(err) };
+    const response: WorkerResponse = {
+      id,
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+      wasmBytes: wasmBytes(),
+    };
     self.postMessage(response);
   }
 };

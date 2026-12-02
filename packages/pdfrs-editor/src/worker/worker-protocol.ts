@@ -15,7 +15,14 @@ export interface WorkerRequest {
   release?: number[];
 }
 
-export type WorkerResponse = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };
+/**
+ * A worker's answer. `wasmBytes`: how big its wasm memory is right after the
+ * call (core and full modules together) - wasm memory only ever grows, so
+ * the last answer is what the worker holds now (see `engineMemory`).
+ */
+export type WorkerResponse =
+  | { id: number; ok: true; result: unknown; wasmBytes?: number }
+  | { id: number; ok: false; error: string; wasmBytes?: number };
 
 /**
  * Sent by `createPdfrsWorker()` right after constructing a worker, so it can

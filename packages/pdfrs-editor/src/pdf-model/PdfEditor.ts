@@ -9,7 +9,16 @@ import {
   split_pdf,
   write_outline,
 } from "../worker/pdfrs-worker-client";
-import { PdfDocument } from "./PdfDocument";
+import { PdfDocument, type DocumentMemory } from "./PdfDocument";
+import { engineMemory, releaseEngineMemory } from "../worker/engine-memory";
+
+/** What the editor holds in memory, in bytes (see `PdfEditor.memoryUsage`): its documents' parts, and the engine's workers. */
+export interface EditorMemory extends DocumentMemory {
+  /** The wasm memory of the engine's workers. */
+  engine: number;
+  /** How many workers are running. */
+  workers: number;
+}
 import type {
   CompressionLevel,
   CompressResult,
@@ -45,6 +54,39 @@ export class PdfEditor {
     const id = this.nextId++;
     this.documents.set(id, doc);
     return id;
+  }
+
+  /**
+   * What every open document holds in memory (see `PdfDocument
+   * .memoryUsage`), added up with a buffer shared between documents counted
+   * once, and the engine's workers (`engineMemory`).
+   */
+  memoryUsage(): EditorMemory {
+    const seen = new Set<object>();
+    const total: EditorMemory = { document: 0, history: 0, previews: 0, pageImages: 0, images: 0, engine: 0, workers: 0 };
+    for (const doc of this.documents.values()) {
+      const usage = doc.memoryUsage(seen);
+      total.document += usage.document;
+      total.history += usage.history;
+      total.previews += usage.previews;
+      total.pageImages += usage.pageImages;
+      total.images += usage.images;
+    }
+    const engine = engineMemory();
+    total.engine = engine.wasmBytes;
+    total.workers = engine.workers;
+    return total;
+  }
+
+  /**
+   * Gives back what can be had again: every document's undo history and
+   * pages shown big (`PdfDocument.releaseMemory`), and the idle workers'
+   * memory (`releaseEngineMemory`). Returns how many bytes that was.
+   */
+  releaseMemory(): number {
+    let freed = 0;
+    for (const doc of this.documents.values()) freed += doc.releaseMemory();
+    return freed + releaseEngineMemory();
   }
 
   getDocument(id: DocumentId): PdfDocument {

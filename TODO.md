@@ -41,6 +41,7 @@ Ogni punto ha il suo piano in [`docs/piani/`](docs/piani/README.md), dove ci son
 - [x] **Ottimizza il file** — motore (#35) e modello (#36, con le limitazioni che ora restano nelle copie compresse), strumento «Alleggerisci» nell'app (teo666/pdfrs-app#33).
 - [x] **Confronta due versioni** — modello (#33), vista di confronto nell'app (teo666/pdfrs-app#32).
 - [x] **Duplica pagine** — una pagina o un blocco consecutivo, dalla barra delle pagine selezionate: `duplicatePages` nel modello, le copie subito dopo il blocco con quello che è in sospeso su di loro.
+- [x] **Memoria usata** — `PdfEditor.memoryUsage()` per voce (documenti, cronologia, anteprime, pagine grandi, immagini, worker del motore) e `releaseMemory()` (cronologia, pagine grandi, worker inattivi); nell'app l'indicatore in fondo alla lista dei documenti.
 
 Le PR senza repository sono di teo666/pdfrs. Tutte in catena, da verificare e mergiare in ordine (vedi [`docs/piani/README.md`](docs/piani/README.md)). Corretto per strada: eliminare le ultime pagine le lasciava nel file (#40).
 

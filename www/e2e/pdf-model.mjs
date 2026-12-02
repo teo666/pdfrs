@@ -2318,6 +2318,57 @@ async function main() {
     ) || result;
   }, fourPagesBytes);
 
+  // --- memoryUsage / releaseMemory: what the documents and the workers
+  // hold, by part; releasing it drops the history and the big pages, stops
+  // the idle workers, and everything still works after.
+  results["memoryUsage counts by part; releaseMemory frees history, big pages and idle workers"] = await page.evaluate(
+    async (bytes) => {
+      const { PdfEditor } = window.__pdfModel;
+      const editor = new PdfEditor();
+      const id = await editor.addDocument(new Uint8Array(bytes));
+      const doc = editor.getDocument(id);
+      const opened = editor.memoryUsage();
+      await doc.addWatermark({ text: "BOZZA" });
+      await doc.addWatermark({ text: "COPIA" }, [1]);
+      // After the edits: a watermark draws the pages it touches again.
+      await doc.getPreviews(0.3);
+      await doc.getPageImage(1, 1);
+      const used = editor.memoryUsage();
+      const own = doc.memoryUsage();
+
+      const freed = editor.releaseMemory();
+      const after = editor.memoryUsage();
+      const canUndo = doc.canUndo();
+
+      // Everything works after: the workers start again.
+      await doc.getPreviews(0.3);
+      const image = await doc.getPageImage(2, 1);
+      await doc.addWatermark({ text: "ANCORA" }, [2]);
+      const again = editor.memoryUsage();
+      const result = { opened, used, own, freed, after, canUndo, again, width: image.width };
+      return (
+        opened.document === bytes.length &&
+        opened.history === 0 &&
+        used.history >= 2 * bytes.length &&
+        used.previews > 0 &&
+        used.pageImages > 0 &&
+        used.engine > 0 &&
+        used.workers >= 2 &&
+        own.document === used.document &&
+        after.history === 0 &&
+        after.pageImages === 0 &&
+        after.workers === 0 &&
+        after.engine === 0 &&
+        freed >= used.history + used.pageImages &&
+        !canUndo &&
+        image.width > 0 &&
+        again.history > 0 &&
+        again.workers > 0
+      ) || result;
+    },
+    fourPagesBytes,
+  );
+
   results["annotations are pending, undoable edits with readable history labels"] = await page.evaluate(
     async (bytes) => {
       const { PdfDocument } = window.__pdfModel;

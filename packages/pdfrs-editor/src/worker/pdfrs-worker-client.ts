@@ -25,20 +25,50 @@ import type {
 import type { TextStyle } from "../text/layout";
 import type { WorkerRequest, WorkerResponse } from "./worker-protocol";
 
-const worker = createPdfrsWorker();
+// Started on the first call, and again after `restartIdleWorker`.
+let worker: Worker | null = null;
+// How big its wasm memory was at its last answer.
+let workerWasmBytes = 0;
 
 let nextId = 1;
 const pending = new Map<number, { resolve: (value: unknown) => void; reject: (err: Error) => void }>();
 
-worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+function theWorker(): Worker {
+  if (!worker) {
+    worker = createPdfrsWorker();
+    worker.onmessage = onResponse;
+  }
+  return worker;
+}
+
+/** How big the wasm memory of the worker that does the edits is (0 when it isn't running). */
+export function editWorkerMemory(): number {
+  return worker ? workerWasmBytes : 0;
+}
+
+/**
+ * Stops the worker that does the edits if it has nothing in hand, giving
+ * its wasm memory back (it never shrinks otherwise); the next call starts
+ * a fresh one. Returns whether it was stopped.
+ */
+export function restartIdleWorker(): boolean {
+  if (!worker || pending.size > 0) return false;
+  worker.terminate();
+  worker = null;
+  workerWasmBytes = 0;
+  return true;
+}
+
+function onResponse(event: MessageEvent<WorkerResponse>) {
   const response = event.data;
+  if (response.wasmBytes !== undefined) workerWasmBytes = response.wasmBytes;
   const entry = pending.get(response.id);
   if (!entry) return; // stale/unknown response id, ignore
   pending.delete(response.id);
 
   if (response.ok) entry.resolve(response.result);
   else entry.reject(new Error(response.error));
-};
+}
 
 function call<T>(method: string, args: unknown[]): Promise<T> {
   const id = nextId++;
@@ -50,7 +80,7 @@ function call<T>(method: string, args: unknown[]): Promise<T> {
     // (e.g. the Preview panel calls page_count then render_page_preview once
     // per page, all with the same bytes) - transferring would detach it
     // after the first call and break every call after that.
-    worker.postMessage(request);
+    theWorker().postMessage(request);
   });
 }
 

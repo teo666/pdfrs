@@ -4,8 +4,9 @@
 //
 // Everything here runs the wasm module off the main thread: the model never
 // calls "pdfrs.js" directly, only through pdfrs-worker-client.ts.
-export { EmptyDocumentError, PdfDocument, type GetPreviewsOptions } from "./pdf-model/PdfDocument";
-export { PdfEditor, WrongPasswordError } from "./pdf-model/PdfEditor";
+export { EmptyDocumentError, PdfDocument, type DocumentMemory, type GetPreviewsOptions } from "./pdf-model/PdfDocument";
+export { PdfEditor, WrongPasswordError, type EditorMemory } from "./pdf-model/PdfEditor";
+export { engineMemory, releaseEngineMemory } from "./worker/engine-memory";
 export type * from "./pdf-model/types";
 export { compareDocuments, diffPages, type ComparedPair, type PageDiff } from "./compare/compare";
 export { alignPages, fingerprintDistance, type AlignedPair } from "./compare/align";
