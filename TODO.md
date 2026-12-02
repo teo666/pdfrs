@@ -32,7 +32,7 @@ Ogni punto ha il suo piano in [`docs/piani/`](docs/piani/README.md), dove ci son
 
 - [ ] **Pulizia dei branch** — fatto: worktree, branch già mergiati, tag `archive/npm-package-pr4`, `archive/preview-copy-budget` e `archive/pdfjs-render` (in tutti e due i repo). Restano, nell'app, il commit dei video promozionali (`store/promo-video`) e il merge della griglia virtualizzata (`perf/virtual-grid`) (piano 0).
 - [ ] **Anteprime con hayro** — deciso di non passare a pdf.js (più veloce solo sulla pagina grande, +4,6 MB). PR di `exp/pool-ramp`; la pagina grande come ImageBitmap (`getPageImage`, `viewer-bitmap` nell'app); `feat/pdfjs-render` archiviato con un tag (piano 0).
-- [ ] **CI del motore** — `cargo fmt`, `rust-toolchain.toml` e clippy, workflow con test, build wasm e controllo delle dimensioni (piano 5).
+- [x] **CI del motore** — `cargo fmt`, `rust-toolchain.toml` e clippy, workflow con test, build wasm e controllo delle dimensioni (piano 5).
 - [ ] **e2e dell'app in CI** — Chromium su ogni PR, poi Firefox e WebKit (piano 5, insieme al punto 17).
 - [ ] **Store e visualizzatore divisi** — `stores/editor.ts` in moduli dietro la stessa facciata, `PageViewer.vue` in composable e barre (piano 5).
 - [ ] **Apri con e Salva** — `file_handlers` e `launchQueue`, ⌘S sul file aperto con File System Access, indicatore «non salvato», avviso alla chiusura; poi `share_target` (piano 1).

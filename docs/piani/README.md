@@ -14,7 +14,7 @@ Piani scritti il 2 dicembre 2026, uno per area, per pdfrs e pdfrs-app. Ogni pian
 ## Decisioni
 
 - **Deciso (2 dicembre 2026): le pagine le disegna ancora hayro**, non pdf.js. pdf.js è più veloce solo sulla pagina grande, alla pari sulle miniature, e costa circa 4,6 MB in più (piano 0). Il testo per cerca, selezione e oscuramento viene dal motore Rust (piano 2); i margini bianchi del ritaglio da `PreviewDocument` (piano 3).
-- **Da decidere: i video promozionali** (`store/*.mp4`, 3,3 MB l'uno), in git o negli asset della release (piano 0).
+- **Deciso: i video promozionali** (`store/*.mp4`, 3,3 MB l'uno) stanno in git, come le immagini di `store/` (teo666/pdfrs-app#16).
 
 Le altre domande aperte stanno in fondo a ogni piano e si possono decidere quando si arriva lì.
 
@@ -23,9 +23,9 @@ Le altre domande aperte stanno in fondo a ogni piano e si possono decidere quand
 Prima si sistemano le basi, poi le funzioni. Il refactor dello store va prima delle funzioni nuove: quasi tutte toccano `stores/editor.ts` e `PageViewer.vue`.
 
 1. **Pulizia** (piano 0, passo 0, fatta il 2 dicembre): worktree, branch già mergiati, archivi. Commit di `store/promo-video`, merge di `perf/virtual-grid`.
-2. **Anteprime con hayro** (piano 0, «Se resta hayro»): PR di `exp/pool-ramp`; la pagina grande come ImageBitmap (`getPageImage` da `perf/preview-copy-budget`, `perf/viewer-bitmap` nell'app), rimisurata con `preview-bench.mjs`; release del motore e `pdfrs.ref` nell'app.
-3. **CI del motore** (piano 5, punto 4 e 5): `cargo fmt`, `rust-toolchain.toml` e clippy, `ci.yml` con il controllo delle dimensioni. Dopo il punto 2, così il `cargo fmt` non va in conflitto con `getPageImage` ripreso.
-4. **e2e dell'app in CI** su Chromium (piano 5, punto 3) e **manopola delle firme** (piano 5, punto 2, TODO 16). Poi Firefox e WebKit (TODO 17), anche in parallelo con il resto.
+2. **Anteprime con hayro** (piano 0, «Se resta hayro»; in PR: teo666/pdfrs#24, #25, teo666/pdfrs-app#18, manca la release): PR di `exp/pool-ramp`; la pagina grande come ImageBitmap (`getPageImage` da `perf/preview-copy-budget`, `perf/viewer-bitmap` nell'app), rimisurata con `preview-bench.mjs`; release del motore e `pdfrs.ref` nell'app.
+3. **CI del motore** (piano 5, punto 4 e 5; in PR: teo666/pdfrs#26, #27, #28): `cargo fmt`, `rust-toolchain.toml` e clippy, `ci.yml` con il controllo delle dimensioni. Dopo il punto 2, così il `cargo fmt` non va in conflitto con `getPageImage` ripreso.
+4. **e2e dell'app in CI** su Chromium (piano 5, punto 3; in PR: teo666/pdfrs-app#19) e **manopola delle firme** (piano 5, punto 2, TODO 16). Poi Firefox e WebKit (TODO 17), anche in parallelo con il resto.
 5. **Divisione di store e visualizzatore** (piano 5, punto 1): 7 + 2 PR piccole.
 6. **Apri con e Salva** (piano 1).
 7. **Ritaglio della pagina** (piano 3, parte 1, TODO 14).

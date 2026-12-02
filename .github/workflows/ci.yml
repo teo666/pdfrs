@@ -1,0 +1,127 @@
+# Every pull request and every push to main: formatting, lint, the native
+# tests, both wasm builds with their size checked, the wasm-bindgen tests in
+# a browser, and the TypeScript model and test page in www/.
+#
+# The commands are the ones in docs/development.md. The Rust version is the
+# one in rust-toolchain.toml.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request makes the running one pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Installs what rust-toolchain.toml asks for: version, rustfmt, clippy, wasm target.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      # The two feature sets the wasm builds use, compiled for wasm.
+      - run: cargo check --target wasm32-unknown-unknown
+      - run: cargo check --target wasm32-unknown-unknown --no-default-features --features console_error_panic_hook
+
+  wasm-test:
+    name: wasm-bindgen tests (Chrome, Firefox)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm-test
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      # Chrome, Firefox and their drivers are on the runner image.
+      - run: wasm-pack test --headless --chrome
+      - run: wasm-pack test --headless --firefox
+
+  wasm-build:
+    name: npm package (core and full)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm-build
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - run: ./scripts/build-npm-package.sh
+      - name: Size of the wasm binaries
+        run: node scripts/check-size.mjs >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pkg-npm
+          path: pkg-npm
+          retention-days: 7
+
+  web:
+    name: Model and test page (www)
+    needs: wasm-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: pkg-npm
+          path: pkg-npm
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            packages/pdfrs-editor/pnpm-lock.yaml
+            www/pnpm-lock.yaml
+      - name: Install pdfrs-editor
+        working-directory: packages/pdfrs-editor
+        run: pnpm install --frozen-lockfile
+      - name: Type-check pdfrs-editor
+        working-directory: packages/pdfrs-editor
+        run: pnpm type-check
+      - name: Install www
+        working-directory: www
+        run: pnpm install --frozen-lockfile
+      - name: Build www
+        working-directory: www
+        run: pnpm build
+      - name: Playwright's Chromium
+        working-directory: www
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Model
+        working-directory: www
+        run: pnpm test:model
+      - name: Smoke test
+        working-directory: www
+        run: pnpm test:e2e
+      - name: Editor
+        working-directory: www
+        run: pnpm test:editor
+      - name: Screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: www-screenshots
+          path: www/e2e/*.png
+          retention-days: 7
