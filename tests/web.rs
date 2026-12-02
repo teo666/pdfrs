@@ -596,3 +596,41 @@ async fn booklet_pdf_creates_booklet_faces() {
     // 4 pages booklet produces 1 physical sheet = 2 faces (front, back)
     assert_eq!(expected_page_count(&result), 2);
 }
+
+#[wasm_bindgen_test]
+async fn optimize_pdf_returns_a_lighter_file_and_its_report() {
+    // The same document twice: everything but the pages is stored twice.
+    let doubled = pdfrs::merge_pdfs(vec![bytes(FOUR_PAGES), bytes(FOUR_PAGES)])
+        .await
+        .expect("merge should succeed");
+    let options = Object::new();
+    Reflect::set(&options, &JsValue::from_str("removeXmp"), &JsValue::from(false)).unwrap();
+
+    let result = pdfrs::optimize_pdf(doubled.clone(), options.into())
+        .await
+        .expect("optimize_pdf should succeed");
+
+    let lighter: Uint8Array = Reflect::get(&result, &JsValue::from_str("bytes")).unwrap().into();
+    let number = |key: &str| {
+        Reflect::get(&result, &JsValue::from_str(key))
+            .unwrap()
+            .as_f64()
+            .unwrap()
+    };
+    assert_eq!(expected_page_count(&lighter), 8);
+    assert_eq!(number("bytesBefore") as u32, doubled.length());
+    assert_eq!(number("bytesAfter") as u32, lighter.length());
+    assert!(lighter.length() < doubled.length());
+    assert!(number("deduplicated") > 0.0);
+    let signed = Reflect::get(&result, &JsValue::from_str("signed")).unwrap();
+    assert_eq!(signed.as_bool(), Some(false));
+}
+
+#[wasm_bindgen_test]
+async fn optimize_pdf_takes_no_options() {
+    let result = pdfrs::optimize_pdf(bytes(ONE_PAGE), JsValue::UNDEFINED)
+        .await
+        .expect("optimize_pdf should succeed without options");
+    let lighter: Uint8Array = Reflect::get(&result, &JsValue::from_str("bytes")).unwrap().into();
+    assert_eq!(expected_page_count(&lighter), 1);
+}
