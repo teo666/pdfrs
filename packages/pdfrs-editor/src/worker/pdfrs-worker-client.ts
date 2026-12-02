@@ -16,6 +16,8 @@ import type {
   RedactReport,
   PageBoxes,
   PageLabelsOptions,
+  FieldValue,
+  PdfForm,
   PdfImages,
   PdfPermissions,
   WatermarkOptions,
@@ -170,6 +172,21 @@ export function redact_pdf(
 /** Every page's MediaBox and the part of it shown, in page order. */
 export function page_boxes(file: Uint8Array): Promise<PageBoxes[]> {
   return call("page_boxes", [file]);
+}
+
+/** The form's fields (see `read_form` in the engine); `fields` empty without a form. */
+export function read_form(file: Uint8Array): Promise<PdfForm> {
+  return call("read_form", [file]);
+}
+
+/** Fills fields by full name, drawing their appearances; everything checked first (see `fill_form` in the engine). */
+export function fill_form(file: Uint8Array, values: Record<string, FieldValue>): Promise<Uint8Array> {
+  return call("fill_form", [file, values]);
+}
+
+/** Draws the fields named (all when absent) into their pages and drops them as fields. */
+export function flatten_form(file: Uint8Array, names?: string[] | null): Promise<Uint8Array> {
+  return call("flatten_form", [file, names ?? null]);
 }
 
 /** Every page's size as it's shown, in points, in page order. */

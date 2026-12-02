@@ -8,9 +8,12 @@ import {
   compose_pdf,
   decrypt_pdf,
   encrypt_pdf,
+  fill_form,
+  flatten_form,
   merge_pdfs,
   nup_pdf,
   page_count,
+  read_form,
   render_page_preview,
   rotate_pages,
   split_pdf,
@@ -23,6 +26,7 @@ import {
   type BindingEdge,
   type DuplexMode,
 } from "pdfrs-editor/operations";
+import type { FieldValue, FormField } from "pdfrs-editor";
 import { bytesToObjectUrl, downloadBytes, fileToUint8Array, setupFileInput } from "./pdf-io";
 import { parseLayout, parseRanges, parseRotations } from "./parsers";
 import { renderPagesInParallel } from "pdfrs-editor";
@@ -323,6 +327,109 @@ function setupSingleFilePanel(prefix: string): { getFile: () => File | null } {
       const decrypted = await decrypt_pdf(bytes, passwordInput.value);
       downloadBytes(decrypted, "decrypted.pdf");
       setStatus(status, "Fatto: decrypted.pdf", "ok");
+    }),
+  );
+}
+
+// --- Moduli: the fields of a form as plain inputs; fill, or fill and flatten ---
+{
+  const status = byId<HTMLElement>("forms-status");
+  const list = byId<HTMLElement>("forms-fields");
+  const filenameEl = byId<HTMLElement>("forms-filename");
+  let file: File | null = null;
+  let bytes: Uint8Array | null = null;
+  // Each fillable field and how to read its input back.
+  let inputs: { field: FormField; read: () => FieldValue }[] = [];
+
+  function control(field: FormField): { element: HTMLElement; read: () => FieldValue } | null {
+    const value = field.value;
+    if (field.kind === "text") {
+      const input = document.createElement(field.multiline ? "textarea" : "input");
+      if (input instanceof HTMLInputElement) input.type = field.password ? "password" : "text";
+      input.value = typeof value === "string" ? value : "";
+      if (field.maxLen !== null) input.maxLength = field.maxLen;
+      return { element: input, read: () => input.value || null };
+    }
+    if (field.kind === "checkbox") {
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = value !== null;
+      return { element: input, read: () => input.checked };
+    }
+    if (field.kind === "radio" || field.kind === "combo" || field.kind === "list") {
+      const select = document.createElement("select");
+      select.multiple = field.multiSelect;
+      const choices =
+        field.kind === "radio"
+          ? [...new Set(field.widgets.map((w) => w.onState ?? ""))].map((state) => ({ export: state, label: state }))
+          : field.options;
+      if (!field.multiSelect) select.add(new Option("(nessuno)", ""));
+      const chosen = Array.isArray(value) ? value : value === null ? [] : [String(value)];
+      for (const choice of choices) select.add(new Option(choice.label, choice.export, false, chosen.includes(choice.export)));
+      return {
+        element: select,
+        read: () => {
+          const picked = Array.from(select.selectedOptions).map((option) => option.value).filter(Boolean);
+          return field.multiSelect ? picked : (picked[0] ?? null);
+        },
+      };
+    }
+    return null;
+  }
+
+  setupFileInput(byId<HTMLElement>("forms-drop"), byId<HTMLInputElement>("forms-input"), (dropped) =>
+    runWithStatus(status, async () => {
+      file = dropped[0] ?? null;
+      filenameEl.textContent = file ? file.name : "Nessun file selezionato";
+      list.innerHTML = "";
+      inputs = [];
+      if (!file) return;
+      bytes = await fileToUint8Array(file);
+      const form = await read_form(bytes);
+      for (const field of form.fields) {
+        const row = document.createElement("div");
+        row.className = "row";
+        const label = document.createElement("label");
+        label.textContent = `${field.name} (${field.kind}${field.required ? ", obbligatorio" : ""})`;
+        row.appendChild(label);
+        const made = control(field);
+        if (made) {
+          made.element.dataset.field = field.name;
+          if (field.readOnly) made.element.setAttribute("disabled", "");
+          else inputs.push({ field, read: made.read });
+          row.appendChild(made.element);
+        } else {
+          row.appendChild(document.createTextNode("non compilabile"));
+        }
+        list.appendChild(row);
+      }
+      const notes = [form.xfa !== "none" ? `XFA ${form.xfa}` : "", form.signed ? "firmato" : "", form.scripts ? "con script" : ""];
+      const extra = notes.filter(Boolean).join(", ");
+      setStatus(status, `Fatto: ${form.fields.length} campi${extra ? ` (${extra})` : ""}`, "ok");
+    }),
+  );
+
+  async function filled(): Promise<Uint8Array> {
+    if (!bytes || !file) throw new Error("seleziona un PDF con un modulo");
+    const values: Record<string, FieldValue> = {};
+    for (const { field, read } of inputs) {
+      const value = read();
+      if (JSON.stringify(value) !== JSON.stringify(field.value)) values[field.name] = value;
+    }
+    return fill_form(bytes, values);
+  }
+
+  const baseName = () => (file?.name ?? "modulo.pdf").replace(/\.pdf$/i, "");
+  byId<HTMLButtonElement>("forms-fill").addEventListener("click", () =>
+    runWithStatus(status, async () => {
+      downloadBytes(await filled(), `${baseName()}-compilato.pdf`);
+      setStatus(status, `Fatto: ${baseName()}-compilato.pdf`, "ok");
+    }),
+  );
+  byId<HTMLButtonElement>("forms-flatten").addEventListener("click", () =>
+    runWithStatus(status, async () => {
+      downloadBytes(await flatten_form(await filled()), `${baseName()}-appiattito.pdf`);
+      setStatus(status, `Fatto: ${baseName()}-appiattito.pdf`, "ok");
     }),
   );
 }
