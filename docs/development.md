@@ -259,6 +259,35 @@ Nota sulla compressione: `save()` non chiama `Document::compress()`, quindi i du
 - **Nel modello** la sostituzione (`replaceImage`) cambia subito il documento di base, come `setPhotoPage`: un passo annullabile della cronologia, con le anteprime rifatte solo per le pagine che disegnano l'immagine. La compressione è `PdfEditor.compressDocument`: una copia nuova, come `protectDocument`, e nessuna copia se niente si alleggerisce.
 - **Nel modello** le rimozioni sono una modifica in sospeso (`removeImages`/`restoreImages`, nello snapshot dell'annullamento) applicata per prima, prima delle annotazioni, in `computeCommittedBytes` ed `exportPages`. `insertPages` unisce i file e rinumera gli oggetti, quindi gli id dei Form in sospeso vengono rimappati (stessa pagina, stessa posizione nell'ordine di disegno).
 
+### Alleggerire senza perdita (`src/operations/optimize.rs`)
+
+`optimize_pdf` è nella build "core": non decodifica immagini né disegna pagine.
+- **Filtri**: si decodificano solo i filtri vecchi in testa alla catena (ASCIIHex, ASCII85, LZW, RunLength). Quello che resta (DCT, JPX, JBIG2, CCITT, Flate) non si tocca. Il nuovo stream si tiene solo se è più piccolo.
+- **Compressione**: come `Document::compress`, ma lo stream XMP resta senza filtro (PDF/A lo vuole così).
+- **Duplicati**: un'impronta (`DefaultHasher`) del dizionario in forma canonica (chiavi ordinate, senza `/Length`) e dei byte dello stream, poi un confronto completo dentro ogni gruppo: due oggetti con la stessa impronta e contenuto diverso restano distinti. Si tiene quello con l'id più basso, si riscrivono i riferimenti con `traverse_objects` e si ripete finché cambia qualcosa (massimo 5 giri): un font diventa identico a un altro solo dopo che i loro file sono stati uniti. Solo stream (non `ObjStm`/`XRef`, non nella struttura), `Font`, `FontDescriptor`, `Encoding`, `ExtGState` e spazi colore indiretti. Un contenuto di pagina può finire condiviso tra più pagine: `content_scan::set_page_content` dà già a ogni pagina modificata uno stream nuovo.
+- **Salvataggio**: `save_with_options` con object stream e xref stream, livello 9. Un PDF/A-1 (dichiarato nell'XMP) si salva alla vecchia maniera.
+- **Cifratura**: un file con limitazioni si apre senza password e si scrive in chiaro (`encrypted` nel report). Il modello rimette le limitazioni con `restore_encryption`; un documento cifrato si salva senza object stream (`lopdf`, `writer.rs`).
+
+Il bench `optimize::tests::bench` stampa i byte dopo ogni passo su un file a scelta:
+
+```bash
+PDFRS_BENCH_PDF=path/to/file.pdf cargo test --release --lib optimize::tests::bench -- --ignored --nocapture
+```
+
+Misurato (build nativa, `--release`; «doppio» = il file unito a sé stesso con `merge_pdfs`):
+
+| file | prima | dopo |
+| --- | --- | --- |
+| libro da 44 MB | 43,7 MB | 42,5 MB (39,2 con `maxCompression`) |
+| libro doppio | 86,6 MB | 43,0 MB |
+| schema KiCad, 1 pagina | 577 KB | 182 KB |
+| datasheet, 21 pagine | 1,32 MB | 1,29 MB |
+| datasheet doppio, 42 pagine | 2,63 MB | 1,29 MB |
+| bolletta, 7 pagine | 406 KB | 387 KB |
+| bolletta doppia | 810 KB | 435 KB |
+
+Su questi file le anteprime delle prime 10 pagine (o tutte, se sono meno) sono identiche byte per byte prima e dopo, anche con `maxCompression`.
+
 ### Pagine nate da una foto (`PdfDocument.setPhotoPage`)
 
 Una pagina creata da un JPEG (`PdfDocument.fromImage`, `insertImage`) ricorda la foto e le opzioni di pagina (`photoPages()`), nello stato annullabile. `setPhotoPage(page, options)` la rifà da capo con `image_to_pdf` su un'altra pagina (A4, Letter, dimensione reale): la nuova pagina viene aggiunta alla baseline come in `insertPages` e prende il **posto** della vecchia nell'ordine, con le sue rotazioni, eliminazioni e annotazioni in sospeso. Ha un id nuovo, che il metodo restituisce. La vecchia resta nella baseline, fuori dall'ordine, e il commit successivo la scarta. Per questo `getImages` filtra le pagine fuori dall'ordine.

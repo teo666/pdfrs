@@ -474,6 +474,30 @@ pub async fn redact_pdf(file: Uint8Array, areas: JsValue, options: JsValue) -> s
     Ok(out)
 }
 
+/// A lighter copy of a PDF that loses nothing: thumbnails and private
+/// application data taken away, old filters and unfiltered streams turned
+/// to Flate, identical objects (fonts, images, contents...) stored once,
+/// orphans dropped, and the file saved with object streams. `options` is
+/// `{ removeXmp?: boolean, maxCompression?: boolean }` (both off): drop the
+/// XMP metadata too (PDF/A needs it), deflate the Flate streams again at the
+/// highest level. Returns `{ bytes, bytesBefore, bytesAfter, removed,
+/// deduplicated, recompressed, signed, encrypted, fullFonts, fullFontBytes }`.
+/// The result is never encrypted: for a file with restrictions
+/// (`encrypted`), `restore_encryption` puts them back. A file that needs a
+/// password to open is refused.
+#[wasm_bindgen]
+pub async fn optimize_pdf(file: Uint8Array, options: JsValue) -> std::result::Result<JsValue, JsValue> {
+    let options: operations::optimize::OptimizeOptions = if options.is_undefined() || options.is_null() {
+        Default::default()
+    } else {
+        parse_options(options)?
+    };
+    let (bytes, report) = operations::optimize::optimize(&file.to_vec(), options)?;
+    let out = serde_wasm_bindgen::to_value(&report).map_err(|err| PdfrsError::Options(err.to_string()))?;
+    js_sys::Reflect::set(&out, &"bytes".into(), &Uint8Array::from(bytes.as_slice()).into())?;
+    Ok(out)
+}
+
 /// A PDF's outline (bookmarks) as a flat list in reading order: `[{ title,
 /// level, page?, top?, open }]` - `level` 1 for the top, `page` 1-based and
 /// absent for an entry pointing outside the document. Empty when there is none.

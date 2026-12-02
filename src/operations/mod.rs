@@ -13,6 +13,7 @@ pub mod images;
 pub mod merge;
 pub mod metadata;
 pub mod nup;
+pub mod optimize;
 pub mod outline;
 #[cfg(feature = "preview")]
 pub mod page_text;
