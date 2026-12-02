@@ -39,7 +39,7 @@ Ogni punto ha il suo piano in [`docs/piani/`](docs/piani/README.md), dove ci son
 - [ ] **Testo con posizione, cerca e seleziona** — Fatti motore e modello: `PreviewDocument.page_text` (glifi con Unicode e riquadro), `PdfDocument.getPageText` e `searchText` (maiuscole, accenti, parola intera, legature, parole spezzate a fine riga). Mancano la barra di ricerca e la selezione nell'app. — `PageText` nel modello, barra di ricerca con le occorrenze evidenziate, testo copiabile nel visualizzatore (piano 2).
 - [ ] **Oscuramento vero** — Fatti motore e modello: `redact_pdf` (testo glifo per glifo, immagini ridipinte, tracciati, annotazioni, testo sostitutivo, Form copiate, file riscritto senza revisioni vecchie) e `addRedaction`/`markMatches`/`applyRedactions` nel modello. Manca lo strumento nell'app. — `redact_pdf` toglie testo, immagini e tracciati sotto le aree, con verifica dopo; segni in sospeso, applicazione annullabile (piano 2).
 - [ ] **Ottimizza il file** — `optimize_pdf` senza perdita (duplicati, filtri, object stream) e un solo strumento «Alleggerisci» con le immagini (piano 4).
-- [ ] **Confronta due versioni** — pagine allineate e zone cambiate evidenziate (piano 4).
+- [ ] **Confronta due versioni** — Fatto il modello: `compareDocuments` (pagine allineate, aggiunte e tolte) e `diffPages` (rettangoli dove una pagina cambia), in `pdfrs-editor/src/compare/`. Manca la vista nell'app. — pagine allineate e zone cambiate evidenziate (piano 4).
 
 Il ritaglio (14), i moduli (15), la manopola delle firme (16) e gli e2e multi-browser (17) hanno il loro piano in [`docs/piani/`](docs/piani/README.md) (3 e 5).
 

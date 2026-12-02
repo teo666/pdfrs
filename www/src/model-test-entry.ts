@@ -3,7 +3,17 @@
 // `page.evaluate`. Not part of the demo UI (index.html) - PdfDocument/PdfEditor
 // don't touch the DOM themselves, this file is the only DOM-adjacent bit,
 // and only for test wiring.
-import { PdfDocument, PdfEditor, findInPage, readPageText, renderPagesInParallel } from "pdfrs-editor";
+import {
+  PdfDocument,
+  PdfEditor,
+  alignPages,
+  compareDocuments,
+  diffPages,
+  diffPixels,
+  findInPage,
+  readPageText,
+  renderPagesInParallel,
+} from "pdfrs-editor";
 import { read_outline, write_outline } from "pdfrs-editor/operations";
 
 declare global {
@@ -14,6 +24,11 @@ declare global {
       // Raw operations a test needs to build a fixture or look into a result.
       read_outline: typeof read_outline;
       write_outline: typeof write_outline;
+      // Comparing two documents, and its pure parts.
+      compareDocuments: typeof compareDocuments;
+      diffPages: typeof diffPages;
+      alignPages: typeof alignPages;
+      diffPixels: typeof diffPixels;
       // Text search as pure functions, tested on made-up glyphs.
       findInPage: typeof findInPage;
       readPageText: typeof readPageText;
@@ -23,4 +38,16 @@ declare global {
   }
 }
 
-window.__pdfModel = { PdfDocument, PdfEditor, findInPage, readPageText, read_outline, write_outline, renderPagesInParallel };
+window.__pdfModel = {
+  PdfDocument,
+  PdfEditor,
+  compareDocuments,
+  diffPages,
+  alignPages,
+  diffPixels,
+  findInPage,
+  readPageText,
+  read_outline,
+  write_outline,
+  renderPagesInParallel,
+};

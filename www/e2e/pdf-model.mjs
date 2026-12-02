@@ -2089,6 +2089,72 @@ async function main() {
     fourPagesBytes,
   );
 
+  // --- Comparing two versions: pages lined up (one removed), a changed
+  // page found and where it changed; the same page shows no change.
+  results["compareDocuments lines pages up and diffPages finds where one changed"] = await page.evaluate(
+    async (bytes) => {
+      const { PdfDocument, compareDocuments, diffPages } = window.__pdfModel;
+      // Four pages told apart by their numbers.
+      const original = await PdfDocument.open(new Uint8Array(bytes));
+      await original.addPageLabels({ template: "Pagina {n}", position: "top-center", size: 40 });
+      const numbered = original.getBytes();
+      const a = await PdfDocument.open(numbered);
+
+      const fewer = await PdfDocument.open(numbered);
+      fewer.deletePage(3);
+      await fewer.commit();
+      const removed = await compareDocuments(a, fewer);
+
+      const marked = await PdfDocument.open(numbered);
+      await marked.addWatermark({ text: "BOZZA", color: "#ff0000", opacity: 1 }, [2]);
+      const ticks = [];
+      const changed = await compareDocuments(a, marked, { onProgress: (done, total) => ticks.push(`${done}/${total}`) });
+      const diff = await diffPages(a, 2, marked, 2, 0.5);
+      const none = await diffPages(a, 1, marked, 1, 0.5);
+      const statuses = (pairs) => pairs.map((p) => `${p.left ?? "-"}:${p.right ?? "-"}:${p.status}`).join(" ");
+      const result = {
+        removed: statuses(removed),
+        changed: statuses(changed),
+        boxes: diff.boxes.length,
+        ratio: diff.changedRatio,
+        none: none.boxes.length,
+        tick: ticks.at(-1),
+      };
+      return (
+        result.removed === "1:1:same 2:2:same 3:-:removed 4:3:same" &&
+        result.changed === "1:1:same 2:2:changed 3:3:same 4:4:same" &&
+        result.boxes >= 1 &&
+        result.ratio > 0.01 &&
+        result.none === 0 &&
+        result.tick === "8/8"
+      ) || result;
+    },
+    fourPagesBytes,
+  );
+
+  // --- The pure parts: alignment keeps changed pages paired; the raster
+  // diff finds one rectangle where two made-up pictures differ.
+  results["alignPages and diffPixels on made-up data"] = await page.evaluate(() => {
+    const { alignPages, diffPixels } = window.__pdfModel;
+    const left = [0, 0.5, 1];
+    const right = [0, 0.55, 0.7, 1];
+    const pairs = alignPages(3, 4, (i, j) => Math.abs(left[i] - right[j]));
+    const shape = pairs.map((p) => `${p.left ?? "-"}:${p.right ?? "-"}`).join(" ");
+    const blank = () => ({ width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).fill(255) });
+    const a = blank();
+    const b = blank();
+    for (let y = 10; y < 20; y++) for (let x = 40; x < 50; x++) b.data.fill(0, (y * 64 + x) * 4, (y * 64 + x) * 4 + 3);
+    const diff = diffPixels(a, b);
+    const box = diff.boxes[0];
+    return (
+      shape === "0:0 1:1 -:2 2:3" &&
+      diff.boxes.length === 1 &&
+      box.x <= 40 / 64 && box.x + box.width >= 50 / 64 &&
+      box.y <= 10 / 64 && box.y + box.height >= 20 / 64 &&
+      diffPixels(a, blank()).boxes.length === 0
+    ) || { shape, boxes: diff.boxes };
+  });
+
   results["annotations are pending, undoable edits with readable history labels"] = await page.evaluate(
     async (bytes) => {
       const { PdfDocument } = window.__pdfModel;

@@ -7,6 +7,9 @@
 export { EmptyDocumentError, PdfDocument, type GetPreviewsOptions } from "./pdf-model/PdfDocument";
 export { PdfEditor, WrongPasswordError } from "./pdf-model/PdfEditor";
 export type * from "./pdf-model/types";
+export { compareDocuments, diffPages, type ComparedPair, type PageDiff } from "./compare/compare";
+export { alignPages, fingerprintDistance, type AlignedPair } from "./compare/align";
+export { diffPixels, type Pixels, type RasterDiff, type RasterDiffOptions } from "./compare/diff-raster";
 export {
   findInPage,
   readPageText,
