@@ -75,6 +75,12 @@ export interface GetPreviewsOptions {
 /** How many undo steps are kept. Snapshots are cheap (see `DocumentSnapshot`) but each one pins a baseline `bytes` buffer, so the stack is bounded rather than unlimited. */
 const MAX_HISTORY = 50;
 
+/**
+ * Numbers every state a document is in (see `PdfDocument.revision`): unique
+ * across documents, so a state is never mistaken for another one.
+ */
+let nextRevision = 1;
+
 interface PendingRotation {
   page: number;
   degrees: number;
@@ -99,6 +105,8 @@ interface DocumentSnapshot {
   /** What the user did to get *into* this state - the timeline is a list of these, not of the actions leading out of them. */
   label: string;
   action: HistoryAction;
+  /** Which state this is, for `hasUnsavedChanges` (see `PdfDocument.revision`). */
+  revision: number;
   bytes: Uint8Array;
   pageCount: number;
   rotations: Map<PageId, number>;
@@ -302,6 +310,12 @@ export class PdfDocument {
   // soon as that state becomes a past (or future) one.
   private currentLabel = "Documento aperto";
   private currentAction: HistoryAction = { type: "open", params: {} };
+  // Which state the document is in: a new number at every history step,
+  // the old one back with an undo. What was saved is a set of these
+  // (`markSaved`): a state is saved when `exportBytes()` would write the
+  // same as what was saved then, whatever path led back to it.
+  private revision = nextRevision++;
+  private readonly savedRevisions = new Set<number>([this.revision]);
 
   /** Can't be read without a password: no pages until decrypted (see `isLocked`). */
   private readonly locked: boolean;
@@ -533,6 +547,29 @@ export class PdfDocument {
     );
   }
 
+  /**
+   * Whether the document differs from what was last saved (`markSaved`) -
+   * or, before any save, from the file as it was opened. Unlike
+   * `hasPendingChanges()` it sees the edits already made to the baseline
+   * (a watermark, an image moved, pages inserted) and stays false after a
+   * commit of a saved state, since `exportBytes()` writes the same then.
+   * Undoing back to a saved state makes it saved again.
+   */
+  hasUnsavedChanges(): boolean {
+    return !this.savedRevisions.has(this.revision);
+  }
+
+  /**
+   * Records that what `exportBytes()` gives now has been saved (written to
+   * a file, downloaded): `hasUnsavedChanges()` is false until the next
+   * edit. Only the latest save counts: going back to a state saved earlier
+   * is unsaved again.
+   */
+  markSaved(): void {
+    this.savedRevisions.clear();
+    this.savedRevisions.add(this.revision);
+  }
+
   private hasPendingReorder(): boolean {
     return this.order.some((id, index) => id !== index + 1);
   }
@@ -622,6 +659,7 @@ export class PdfDocument {
     return {
       label: this.currentLabel,
       action: this.currentAction,
+      revision: this.revision,
       bytes: this.bytes,
       pageCount: this.pageCount,
       rotations: new Map(this.rotations),
@@ -647,6 +685,7 @@ export class PdfDocument {
   private restore(snapshot: DocumentSnapshot): void {
     this.currentLabel = snapshot.label;
     this.currentAction = snapshot.action;
+    this.revision = snapshot.revision;
     this.bytes = snapshot.bytes;
     this.pageCount = snapshot.pageCount;
     this.order = [...snapshot.order];
@@ -696,6 +735,7 @@ export class PdfDocument {
   private recordSnapshot(snapshot: DocumentSnapshot, label: string, action: HistoryAction): void {
     this.currentLabel = label;
     this.currentAction = action;
+    this.revision = nextRevision++;
     this.undoStack.push(snapshot);
     if (this.undoStack.length > MAX_HISTORY) this.undoStack.shift();
     this.redoStack = [];
@@ -1851,6 +1891,7 @@ export class PdfDocument {
   async commit(): Promise<void> {
     if (!this.hasPendingChanges()) return;
     const before = this.snapshot();
+    const wasSaved = !this.hasUnsavedChanges();
     // A photo page keeps its photo through the commit only if it comes out
     // as its photo alone: rotations, annotations and removals get written
     // into the page, and making it again from the JPEG would lose them.
@@ -1888,6 +1929,9 @@ export class PdfDocument {
       type: "commit",
       params: { pages: this.pageCount },
     });
+    // Applying writes into the baseline what `exportBytes()` already wrote:
+    // a saved state stays saved.
+    if (wasSaved) this.savedRevisions.add(this.revision);
   }
 
   /** Same computation as `commit()`, without mutating this document - a preview of the final result. */

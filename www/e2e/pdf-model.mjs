@@ -607,6 +607,57 @@ async function main() {
 
   // --- Watermark: applied right away on the pages asked for, their
   // previews redrawn (the others kept), one undo step; pending edits stay.
+  // --- hasUnsavedChanges / markSaved: what the app shows as «non salvato».
+  // Opened = saved; any edit, pending or already in the baseline, makes it
+  // unsaved; undoing back to the saved state saves it again; a commit of a
+  // saved state stays saved (it writes the same); a later save moves the
+  // mark, and the state saved before is unsaved again.
+  results["hasUnsavedChanges follows edits, undo, commit and markSaved"] = await page.evaluate(async (bytes) => {
+    const { PdfDocument } = window.__pdfModel;
+    const doc = await PdfDocument.open(new Uint8Array(bytes));
+    const opened = !doc.hasUnsavedChanges();
+
+    doc.rotatePage(1, 90);
+    const rotated = doc.hasUnsavedChanges();
+    doc.undo();
+    const backToOpened = !doc.hasUnsavedChanges();
+
+    await doc.addWatermark({ text: "BOZZA" }, [2]);
+    const watermarked = doc.hasUnsavedChanges() && !doc.hasPendingChanges();
+    doc.markSaved();
+    const saved = !doc.hasUnsavedChanges();
+
+    doc.deletePage(3);
+    doc.markSaved();
+    await doc.commit();
+    const committedStaysSaved = !doc.hasUnsavedChanges();
+    doc.undo();
+    const undoneCommitStillSaved = !doc.hasUnsavedChanges();
+    doc.redo();
+
+    await doc.insertBlankPage();
+    const inserted = doc.hasUnsavedChanges();
+    doc.undo();
+    const backToSaved = !doc.hasUnsavedChanges();
+
+    doc.undo(); // the commit
+    doc.undo(); // the deletion: the watermark state, saved before the last save
+    const olderSaveIsUnsaved = doc.hasUnsavedChanges();
+
+    return (
+      opened &&
+      rotated &&
+      backToOpened &&
+      watermarked &&
+      saved &&
+      committedStaysSaved &&
+      undoneCommitStillSaved &&
+      inserted &&
+      backToSaved &&
+      olderSaveIsUnsaved
+    );
+  }, fourPagesBytes);
+
   results["addWatermark marks the chosen pages at once, as one undo step"] = await page.evaluate(async (bytes) => {
     const { PdfDocument } = window.__pdfModel;
     const doc = await PdfDocument.open(new Uint8Array(bytes));
