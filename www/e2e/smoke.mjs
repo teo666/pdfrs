@@ -299,6 +299,18 @@ async function main() {
   const [decryptDownload] = await Promise.all([page.waitForEvent("download"), page.click("#decrypt-run")]);
   const decryptStatus = await waitForSettledStatus("#decrypt-status");
 
+  // --- Moduli: forms.pdf's fields as inputs; fill one, download; flatten ---
+  await switchTab("panel-forms");
+  await page.setInputFiles("#forms-input", [path.join(fixtures, "forms.pdf")]);
+  const formsReadStatus = await waitForSettledStatus("#forms-status");
+  const formsInputCount = await page.$$eval("#forms-fields [data-field]", (els) => els.length);
+  await page.fill('#forms-fields [data-field="nome"]', "Mario Rossi");
+  await page.check('#forms-fields [data-field="privacy"]');
+  const [formsDownload] = await Promise.all([page.waitForEvent("download"), page.click("#forms-fill")]);
+  const formsFillStatus = await waitForSettledStatus("#forms-status");
+  const [formsFlatDownload] = await Promise.all([page.waitForEvent("download"), page.click("#forms-flatten")]);
+  const formsFlatStatus = await waitForSettledStatus("#forms-status");
+
   await page.screenshot({ path: path.join(dirname, "smoke.png"), fullPage: true });
 
   // --- Core/full wasm split: a fresh page that only ever touches the six
@@ -410,6 +422,9 @@ async function main() {
     "decrypt rejects wrong password": wrongPasswordStatus.startsWith("Errore"),
     "decrypt downloads decrypted.pdf": decryptDownload.suggestedFilename() === "decrypted.pdf",
     "decrypt status succeeds with correct password": decryptStatus.startsWith("Fatto"),
+    "forms lists the fields of forms.pdf": formsReadStatus === "Fatto: 11 campi" && formsInputCount === 11,
+    "forms downloads the filled PDF": formsDownload.suggestedFilename() === "forms-compilato.pdf" && formsFillStatus.startsWith("Fatto"),
+    "forms downloads the flattened PDF": formsFlatDownload.suggestedFilename() === "forms-appiattito.pdf" && formsFlatStatus.startsWith("Fatto"),
     "core/full split: core-only panels never fetch the full wasm package": !fullPackageFetchedByCoreOnlyPage,
     "core/full split: opening Preview does fetch the full wasm package": fullPackageFetchedByPreviewPage,
     "no console/page errors": consoleErrors.length === 0,

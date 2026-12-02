@@ -274,6 +274,8 @@ Il modulo del PDF (AcroForm): `{ fields, xfa, needAppearances, signed, scripts }
 - `signed`: c'è un campo firma firmato. Ogni modifica riscrive il file e invalida la firma.
 - `scripts`: ci sono azioni o calcoli (`/AA`, `/CO`), che non vengono eseguiti.
 
+Nel modello: `PdfDocument.getForm`, `setFieldValue` (valori pendenti, annullabili), `resetFieldValue`, `flattenForm`.
+
 ## `fill_form(file: Uint8Array, values: Record<string, FieldValue>): Promise<Uint8Array>`
 
 Compila il modulo. `values` va dai nomi completi ai valori: una stringa (testo, la scelta di un menu, lo stato acceso di una casella o di un radio), un array di stringhe (un elenco), `true`/`false` (una casella) o `null` (svuota, spegne). Si controlla tutto prima di scrivere: un nome sconosciuto, un campo in sola lettura, un pulsante o una firma, una scelta che il campo non ha (salvo un menu modificabile), un testo oltre `/MaxLen`, e non cambia niente.

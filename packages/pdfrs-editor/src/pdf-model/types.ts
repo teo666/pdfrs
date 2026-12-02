@@ -412,3 +412,87 @@ export interface PageAnnotation {
    */
   linked: boolean;
 }
+
+// --- Forms (AcroForm) --------------------------------------------------------
+
+/** What a form field is. Push buttons have no value; signatures aren't filled here. */
+export type FieldKind = "text" | "checkbox" | "radio" | "combo" | "list" | "button" | "signature";
+
+/**
+ * A field's value: text (a text field, a menu's choice, a check box's or
+ * radio button's on state), the choices of a list (always an array for a
+ * list with multiple selection), or `null` for empty / off. `true`/`false`
+ * is accepted for a check box when setting it (its on state / off).
+ */
+export type FieldValue = string | string[] | boolean | null;
+
+/** One choice of a menu or list: the value written in the file, and what is shown. */
+export interface FieldOption {
+  export: string;
+  label: string;
+}
+
+/** The standard font a field's text is drawn with, from its `/DA`. */
+export interface FieldFont {
+  family: "helvetica" | "times" | "courier";
+  bold: boolean;
+  italic: boolean;
+  /** Points; 0 = as big as fits. */
+  size: number;
+  /** `#rrggbb`. */
+  color: string;
+}
+
+/** One box of a field on a page. */
+export interface FormWidget {
+  page: PageId;
+  /** Fractions of the page as shown (visible part, `/Rotate` applied), from the top left - like `PageAnnotation`. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Degrees, clockwise, the field's content is turned as the page is shown; 0 = upright. */
+  rotation: number;
+  /** For check boxes and radio buttons: the value that turns this widget on. */
+  onState: string | null;
+  hidden: boolean;
+  /** `#rrggbb` or `null`. */
+  background: string | null;
+  border: string | null;
+}
+
+/** One field, known by its full name (`parent.child`). */
+export interface FormField {
+  name: string;
+  kind: FieldKind;
+  /** With the pending edit applied (see `PdfDocument.pendingFieldNames`). */
+  value: FieldValue;
+  defaultValue: FieldValue;
+  options: FieldOption[];
+  readOnly: boolean;
+  required: boolean;
+  multiline: boolean;
+  password: boolean;
+  comb: boolean;
+  maxLen: number | null;
+  multiSelect: boolean;
+  /** A menu that also takes text of its own. */
+  editable: boolean;
+  align: "left" | "center" | "right";
+  font: FieldFont;
+  /** In tab order; those on pages not in the document (replaced) left out. */
+  widgets: FormWidget[];
+}
+
+/** A document's form, as `PdfDocument.getForm` gives it. */
+export interface PdfForm {
+  /** In tab order, page by page. Empty for a document without a form. */
+  fields: FormField[];
+  /** XFA alongside the fields ("hybrid": applying drops it) or instead of them ("dynamic": nothing to fill). */
+  xfa: "none" | "hybrid" | "dynamic";
+  needAppearances: boolean;
+  /** A signature is applied: any change to the file invalidates it. */
+  signed: boolean;
+  /** Fields with actions or calculations, which are not run. */
+  scripts: boolean;
+}
