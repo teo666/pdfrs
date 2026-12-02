@@ -304,6 +304,29 @@ export interface CropToContentOptions {
   uniform?: boolean;
 }
 
+/** An area waiting to be redacted (`PdfDocument.addRedaction`): fractions of the page as shown, from the top-left corner. */
+export interface RedactionMark extends CropRect {
+  id: number;
+  page: PageId;
+}
+
+/** How to redact: see `redact_pdf` in the engine. */
+export interface RedactOptions {
+  /** RGB, 0 to 1; black when absent. */
+  fill?: [number, number, number];
+  /** Take away annotations touching an area (default true). */
+  annotations?: boolean;
+  /** Take away XMP metadata, `/PieceInfo` and thumbnails (default true). */
+  scrub?: boolean;
+}
+
+/** What a redaction took away, page by page, and what it couldn't do exactly. */
+export interface RedactReport {
+  pages: { page: number; glyphs: number; images: number; inlineImages: number; paths: number; annotations: number }[];
+  /** `kind`: type3, unknownCMap, vertical, clipText, partialPaths, imageDecode, formDepth, noFontSize, pattern. */
+  warnings: { page: number; kind: string }[];
+}
+
 export interface PageDimensions {
   width: number;
   height: number;

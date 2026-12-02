@@ -23,7 +23,11 @@ use crate::error::Result;
 pub enum Operand {
     Number(f64),
     Name(Vec<u8>),
-    /// Anything else (strings, arrays, dictionaries, booleans, null).
+    /// A literal or hex string, decoded to its bytes (escapes and all).
+    String(Vec<u8>),
+    /// An array, with its elements (for `TJ`: strings and numbers).
+    Array(Vec<Operand>),
+    /// Anything else (dictionaries, booleans, null).
     Other,
 }
 
@@ -105,7 +109,7 @@ impl<'a> Scanner<'a> {
         let token = match byte {
             b'(' => {
                 self.skip_literal_string();
-                Token::Operand(Operand::Other)
+                Token::Operand(Operand::String(decode_literal(&self.bytes[start..self.pos])))
             }
             b'<' if self.bytes.get(self.pos + 1) == Some(&b'<') => {
                 self.pos += 2;
@@ -117,13 +121,29 @@ impl<'a> Scanner<'a> {
                 while self.pos < self.bytes.len() && self.bytes[self.pos] != b'>' {
                     self.pos += 1;
                 }
+                let hex = &self.bytes[start + 1..self.pos];
                 self.pos = (self.pos + 1).min(self.bytes.len());
-                Token::Operand(Operand::Other)
+                Token::Operand(Operand::String(decode_hex(hex)))
             }
             b'[' => {
                 self.pos += 1;
-                self.skip_until_close(b"]");
-                Token::Operand(Operand::Other)
+                let mut items = Vec::new();
+                loop {
+                    self.skip_whitespace_and_comments();
+                    if self.pos >= self.bytes.len() {
+                        break;
+                    }
+                    if self.bytes[self.pos] == b']' {
+                        self.pos += 1;
+                        break;
+                    }
+                    match self.next() {
+                        Some((_, Token::Operand(operand))) => items.push(operand),
+                        Some((_, Token::Word(_))) => items.push(Operand::Other),
+                        None => break,
+                    }
+                }
+                Token::Operand(Operand::Array(items))
             }
             b'{' => {
                 self.pos += 1;
@@ -292,6 +312,72 @@ fn find_inline_end(bytes: &[u8], begin: usize) -> Option<(usize, usize)> {
 }
 
 /// `#xx` escapes in a name decoded.
+/// The bytes of a literal string as written, parentheses included: escapes
+/// resolved (`\n`, `\(`, octal `\ddd`, a backslash before a line break
+/// joining the lines), and an end of line inside it read as `\n`.
+fn decode_literal(raw: &[u8]) -> Vec<u8> {
+    let inner = raw.strip_prefix(b"(").unwrap_or(raw);
+    let inner = inner.strip_suffix(b")").unwrap_or(inner);
+    let mut out = Vec::with_capacity(inner.len());
+    let mut i = 0;
+    while i < inner.len() {
+        let byte = inner[i];
+        if byte == b'\\' && i + 1 < inner.len() {
+            i += 1;
+            let next = inner[i];
+            match next {
+                b'n' => out.push(b'\n'),
+                b'r' => out.push(b'\r'),
+                b't' => out.push(b'\t'),
+                b'b' => out.push(0x08),
+                b'f' => out.push(0x0c),
+                b'\r' => {
+                    if inner.get(i + 1) == Some(&b'\n') {
+                        i += 1;
+                    }
+                }
+                b'\n' => {}
+                b'0'..=b'7' => {
+                    let mut value = 0u32;
+                    let mut digits = 0;
+                    while digits < 3 && i < inner.len() && (b'0'..=b'7').contains(&inner[i]) {
+                        value = value * 8 + (inner[i] - b'0') as u32;
+                        i += 1;
+                        digits += 1;
+                    }
+                    out.push(value as u8);
+                    continue;
+                }
+                other => out.push(other),
+            }
+            i += 1;
+        } else if byte == b'\r' {
+            out.push(b'\n');
+            if inner.get(i + 1) == Some(&b'\n') {
+                i += 1;
+            }
+            i += 1;
+        } else {
+            out.push(byte);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The bytes of a hex string's digits (whitespace ignored, an odd last
+/// digit followed by 0).
+fn decode_hex(raw: &[u8]) -> Vec<u8> {
+    let digits: Vec<u8> = raw
+        .iter()
+        .filter_map(|b| (*b as char).to_digit(16).map(|d| d as u8))
+        .collect();
+    digits
+        .chunks(2)
+        .map(|pair| pair[0] * 16 + pair.get(1).copied().unwrap_or(0))
+        .collect()
+}
+
 fn decode_name(raw: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(raw.len());
     let mut index = 0;
@@ -407,6 +493,26 @@ mod tests {
         assert_eq!(ops[1].operands[5], Operand::Number(-20.0));
         assert_eq!(ops[2].operands, vec![Operand::Name(b"Im0".to_vec())]);
         assert_eq!(&b"q 1 0 0 1 50.5 -20 cm /Im0 Do Q"[ops[2].span.clone()], b"/Im0 Do");
+    }
+
+    #[test]
+    fn decodes_strings_and_arrays() {
+        let ops = scan(b"BT (a \\(b\\) \\101\\n\\\\) Tj <48 65 6C6c6F> Tj [(H) -120 <69> 3.5] TJ (x\\\ny) Tj ET");
+        assert_eq!(ops[1].operands, vec![Operand::String(b"a (b) A\n\\".to_vec())]);
+        assert_eq!(ops[2].operands, vec![Operand::String(b"Hello".to_vec())]);
+        assert_eq!(
+            ops[3].operands,
+            vec![Operand::Array(vec![
+                Operand::String(b"H".to_vec()),
+                Operand::Number(-120.0),
+                Operand::String(b"i".to_vec()),
+                Operand::Number(3.5),
+            ])]
+        );
+        // A backslash before a line break joins the lines.
+        assert_eq!(ops[4].operands, vec![Operand::String(b"xy".to_vec())]);
+        // An odd number of hex digits ends with a 0.
+        assert_eq!(scan(b"<414> Tj")[0].operands, vec![Operand::String(vec![0x41, 0x40])]);
     }
 
     #[test]

@@ -320,7 +320,7 @@ fn stored_size(doc: &Document, id: ObjectId) -> usize {
 
 /// The images `wanted`, decoded the way the renderer decodes them (every
 /// filter and colour space, masks as alpha), each once.
-fn decode_all(bytes: &[u8], wanted: &HashSet<ObjectId>) -> Result<HashMap<ObjectId, DynamicImage>> {
+pub(crate) fn decode_all(bytes: &[u8], wanted: &HashSet<ObjectId>) -> Result<HashMap<ObjectId, DynamicImage>> {
     let pdf = Pdf::new(Arc::new(bytes.to_vec())).map_err(|err| PdfrsError::Preview(format!("{err:?}")))?;
     let mut collector = Collector {
         wanted: wanted
@@ -392,7 +392,7 @@ impl<'a> Device<'a> for Collector {
 /// `image` as an image stream, and a soft mask stream when it has
 /// transparency: the colour as a JPEG at `quality`, or Flate (lossless)
 /// without one; the mask always Flate.
-fn encode(image: &DynamicImage, quality: Option<u8>) -> Result<(Stream, Option<Stream>)> {
+pub(crate) fn encode(image: &DynamicImage, quality: Option<u8>) -> Result<(Stream, Option<Stream>)> {
     let (width, height) = image.dimensions();
     let alpha = image.color().has_alpha().then(|| image.to_luma_alpha8());
     let opaque = alpha.as_ref().is_none_or(|la| la.pixels().all(|p| p.0[1] == 255));

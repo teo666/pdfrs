@@ -18,6 +18,8 @@ pub mod outline;
 pub mod page_text;
 #[cfg(feature = "preview")]
 pub mod preview;
+#[cfg(all(feature = "preview", feature = "image-import"))]
+pub mod redact;
 pub mod rotate;
 pub mod split;
 pub mod stamp;

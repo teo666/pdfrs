@@ -12,6 +12,8 @@ import type {
   OutlineEntry,
   PageDimensions,
   CropRect,
+  RedactOptions,
+  RedactReport,
   PageBoxes,
   PageLabelsOptions,
   PdfImages,
@@ -154,6 +156,15 @@ export function blank_page_pdf(width: number, height: number): Promise<Uint8Arra
 /** Crops pages: `rect` as fractions of the page as shown now, `null` to show all of it again (see `crop_pages` in the engine). */
 export function crop_pages(file: Uint8Array, crops: { page: number; rect: CropRect | null }[]): Promise<Uint8Array> {
   return call("crop_pages", [file, crops]);
+}
+
+/** Takes away what lies under `areas` and fills them (see `redact_pdf` in the engine). `full` build. */
+export function redact_pdf(
+  file: Uint8Array,
+  areas: { page: number; x: number; y: number; width: number; height: number }[],
+  options: RedactOptions = {},
+): Promise<RedactReport & { bytes: Uint8Array }> {
+  return call("redact_pdf", [file, areas, options]);
 }
 
 /** Every page's MediaBox and the part of it shown, in page order. */

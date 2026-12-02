@@ -75,6 +75,7 @@ const FULL_METHODS = new Set([
   "extract_image",
   "replace_image",
   "compress_images",
+  "redact_pdf",
 ]);
 
 // Cached per worker instance: each worker that ends up needing the full

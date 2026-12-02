@@ -14,6 +14,7 @@ import {
   page_labels_pdf,
   page_sizes,
   crop_pages,
+  redact_pdf,
   page_boxes,
   read_metadata,
   read_outline,
@@ -48,6 +49,9 @@ import type { TextContent } from "../text/layout";
 import { findInPage, readPageText, type PageText, type SearchMatch, type SearchOptions } from "./text-search";
 import type {
   CropRect,
+  RedactionMark,
+  RedactOptions,
+  RedactReport,
   CropToContentOptions,
   PageBoxes,
   AnnotationId,
@@ -137,6 +141,7 @@ interface DocumentSnapshot {
   pendingOutline: OutlineEntry[] | null;
   restrictionsDropped: boolean;
   restrictionsDropApplied: boolean;
+  redactions: Map<number, RedactionMark>;
 }
 
 /** The JPEG a page was made from, and the page it was put on: kept so the page can be made again on another one. */
@@ -309,6 +314,11 @@ export class PdfDocument {
   // Image draws to take away (placement ids from `getImages`), not applied
   // yet: part of the undoable state, like the annotations.
   private readonly removedImages = new Set<string>();
+  // Areas marked to be redacted, not applied yet: part of the undoable
+  // state, like the annotations. Applied by `applyRedactions`, or by the
+  // commit and the export, so a file is never written with marks left.
+  private readonly redactions = new Map<number, RedactionMark>();
+  private nextRedactionId = 1;
   // Pages made from a JPEG (opened as one, or inserted), with the photo and
   // the page it's on, so `setPhotoPage` can put it on another. Part of the
   // undoable state. Dropped for a page once it's changed in a way a new
@@ -557,6 +567,7 @@ export class PdfDocument {
       this.pendingMetadata.size > 0 ||
       this.annotationsById.size > 0 ||
       this.removedImages.size > 0 ||
+      this.redactions.size > 0 ||
       this.pendingOutline !== null ||
       (this.restrictionsDropped && !this.restrictionsDropApplied) ||
       this.hasPendingReorder()
@@ -694,6 +705,7 @@ export class PdfDocument {
       pendingOutline: this.pendingOutline,
       restrictionsDropped: this.restrictionsDropped,
       restrictionsDropApplied: this.restrictionsDropApplied,
+      redactions: new Map(this.redactions),
     };
   }
 
@@ -735,6 +747,8 @@ export class PdfDocument {
     this.restrictionsDropApplied = snapshot.restrictionsDropApplied;
     this.replacedFrom.clear();
     for (const [page, old] of snapshot.replacedFrom) this.replacedFrom.set(page, old);
+    this.redactions.clear();
+    for (const [id, mark] of snapshot.redactions) this.redactions.set(id, mark);
   }
 
   /**
@@ -1217,6 +1231,10 @@ export class PdfDocument {
   private async editedBaseline(pages?: Set<PageId>): Promise<Uint8Array> {
     let bytes = this.bytes;
     if (this.removedImages.size > 0) bytes = await remove_images(bytes, [...this.removedImages]);
+    // Marks not applied yet are applied here: nothing is written with what
+    // they cover still in it. After the removals (their ids are of this
+    // baseline's images), before the annotations (put on top by the user).
+    if (this.redactions.size > 0) bytes = (await redact_pdf(bytes, this.redactionAreas())).bytes;
     return this.annotatedBaseline(bytes, pages);
   }
 
@@ -1373,6 +1391,94 @@ export class PdfDocument {
       options.onPage?.(done, pages.length);
     }
     return matches;
+  }
+
+  // --- Redaction ------------------------------------------------------------
+
+  /** The areas marked to be redacted, not applied yet. */
+  redactionMarks(): RedactionMark[] {
+    return [...this.redactions.values()];
+  }
+
+  /**
+   * Marks `rect` of page `id` (fractions of the page as shown, from the
+   * top-left corner) to be redacted: pending and undoable, like an
+   * annotation, so it can be checked before anything is destroyed. Applied
+   * by `applyRedactions`, or by the next commit or export.
+   */
+  addRedaction(id: PageId, rect: CropRect): number {
+    this.assertValidPage(id);
+    const clamped = clampRect(rect);
+    if (!clamped) throw new Error("area da oscurare vuota o fuori dalla pagina");
+    this.pushUndo(`Segna da oscurare (pagina ${id})`, { type: "markRedaction", params: { page: id } });
+    const mark = { id: this.nextRedactionId++, page: id, ...clamped };
+    this.redactions.set(mark.id, mark);
+    return mark.id;
+  }
+
+  /**
+   * Marks each match of a search (`searchText`) - every box of it, with a
+   * little room around - as one undo step. Resolves with how many areas.
+   */
+  markMatches(matches: { page: PageId; rects: CropRect[] }[], margin = 0.002): number {
+    const rects = matches.flatMap((match) =>
+      match.rects
+        .map((rect) =>
+          clampRect({ x: rect.x - margin, y: rect.y - margin, width: rect.width + 2 * margin, height: rect.height + 2 * margin }),
+        )
+        .filter((rect): rect is CropRect => rect !== null)
+        .map((rect) => ({ page: match.page, rect })),
+    );
+    if (rects.length === 0) return 0;
+    for (const { page } of rects) this.assertValidPage(page);
+    this.pushUndo(`Segna da oscurare (${rects.length} aree)`, { type: "markRedaction", params: { count: rects.length } });
+    for (const { page, rect } of rects) {
+      const id = this.nextRedactionId++;
+      this.redactions.set(id, { id, page, ...rect });
+    }
+    return rects.length;
+  }
+
+  /** Takes the mark `id` back. One undo step; nothing if there's no such mark. */
+  removeRedaction(id: number): void {
+    const mark = this.redactions.get(id);
+    if (!mark) return;
+    this.pushUndo(`Togli il segno da oscurare (pagina ${mark.page})`, { type: "unmarkRedaction", params: { page: mark.page } });
+    this.redactions.delete(id);
+  }
+
+  /**
+   * Redacts every marked area right away: what lies under it is taken out
+   * of the file (text, images, paths, annotations) and the area filled.
+   * One undo step - the history keeps the file as it was, in memory only.
+   * Resolves with what was taken away and what couldn't be done exactly;
+   * searching the text again (`searchText`) shows what's left.
+   */
+  async applyRedactions(options: RedactOptions = {}): Promise<RedactReport | null> {
+    if (this.redactions.size === 0) return null;
+    const before = this.snapshot();
+    const pages = new Set([...this.redactions.values()].map((mark) => mark.page));
+    const { bytes, ...report } = await redact_pdf(this.bytes, this.redactionAreas(), options);
+    this.bytes = bytes;
+    this.redactions.clear();
+    for (const page of pages) {
+      for (const cached of [...this.previewCache.keys()]) {
+        if (cached.startsWith(`${page}:`)) this.previewCache.delete(cached);
+      }
+      // Made from a photo no more: making it again would bring it back.
+      this.photos.delete(page);
+    }
+    this.baselineImages = null;
+    this.baselineMetadata = null;
+    this.recordSnapshot(before, pages.size === 1 ? `Oscura (pagina ${[...pages][0]})` : `Oscura (${pages.size} pagine)`, {
+      type: "redact",
+      params: { count: pages.size, page: [...pages][0] as PageId },
+    });
+    return report;
+  }
+
+  private redactionAreas(): { page: number; x: number; y: number; width: number; height: number }[] {
+    return [...this.redactions.values()].map(({ page, x, y, width, height }) => ({ page, x, y, width, height }));
   }
 
   /**
@@ -2125,6 +2231,7 @@ export class PdfDocument {
     this.pendingMetadata.clear();
     this.annotationsById.clear();
     this.removedImages.clear();
+    this.redactions.clear();
     this.previewCache.clear();
     this.baselineMetadata = null;
     this.baselineImages = null;
@@ -2298,4 +2405,14 @@ export class PdfDocument {
       throw new Error(`pagina ${id} inesistente (il documento ne ha ${this.pageCount})`);
     }
   }
+}
+
+/** A rect kept within the page (fractions), or null when nothing of it is on it. */
+function clampRect(rect: CropRect): CropRect | null {
+  const x0 = Math.max(0, rect.x);
+  const y0 = Math.max(0, rect.y);
+  const x1 = Math.min(1, rect.x + rect.width);
+  const y1 = Math.min(1, rect.y + rect.height);
+  if (![x0, y0, x1, y1].every(Number.isFinite) || x1 - x0 <= 0 || y1 - y0 <= 0) return null;
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }

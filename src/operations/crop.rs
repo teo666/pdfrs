@@ -54,7 +54,7 @@ const EPSILON: f64 = 1e-6;
 type Rect = (f64, f64, f64, f64);
 
 /// Fractions of a box shown with `rotation` → the point in user space.
-fn to_user(rect: Rect, rotation: i64, p: f64, q: f64) -> (f64, f64) {
+pub(crate) fn to_user(rect: Rect, rotation: i64, p: f64, q: f64) -> (f64, f64) {
     let (u, v) = match rotation {
         90 => (q, 1.0 - p),
         180 => (1.0 - p, 1.0 - q),

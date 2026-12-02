@@ -6,6 +6,7 @@
 
 ### New functions
 
+- `redact_pdf(file, areas, options)` (`full` build): true redaction. What lies under the areas is taken out of the file (text glyph by glyph, image pixels, paths, annotations, replacement text) and the areas filled; the file is written anew with nothing unreachable left. Reports what went and what couldn't be done exactly.
 - `crop_pages(file, crops)`: crops pages (the `/CropBox`) to a box given as fractions of the page as shown, or shows the whole page again.
 - `page_boxes(file)`: every page's MediaBox and the part of it shown.
 - `PreviewDocument.page_text(page)` (`full` build): a page's text, each glyph with what it reads as and its box on the page as shown, invisible OCR text included.
