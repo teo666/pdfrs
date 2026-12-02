@@ -3,6 +3,8 @@ pub mod compose;
 pub mod content_scan;
 pub mod crop;
 pub mod crypto;
+pub mod forms;
+mod forms_appearance;
 #[cfg(feature = "image-import")]
 pub mod image;
 #[cfg(all(feature = "preview", feature = "image-import"))]

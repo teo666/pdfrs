@@ -9,7 +9,7 @@ import init, {
   merge_pdfs, split_pdf, rotate_pages, compose_pdf, encrypt_pdf, decrypt_pdf, read_permissions, restore_encryption,
   watermark_pdf, watermark_image_pdf, page_labels_pdf, blank_page_pdf, page_sizes, crop_pages, page_boxes,
   is_password_protected, page_count, read_metadata, write_metadata,
-  read_outline, write_outline, list_images, move_images, remove_images, annotate_pdf,
+  read_outline, write_outline, list_images, move_images, remove_images, annotate_pdf, read_form, fill_form,
   nup_pdf, booklet_pdf, render_page_preview, PreviewDocument, image_to_pdf, extract_image,
 } from "pdfrs.js/full"; // oppure "pdfrs.js/core", senza le tre funzioni della build "full"
 
@@ -255,6 +255,28 @@ const updated = await write_metadata(bytes, { title: "Relazione", author: null }
 ```
 
 Il testo non ASCII viene codificato in UTF-16BE (ASCII resta in PDFDocEncoding), quindi accenti e alfabeti non latini sopravvivono al giro completo.
+
+## `read_form(file: Uint8Array): Promise<PdfForm>`
+
+Il modulo del PDF (AcroForm): `{ fields, xfa, needAppearances, signed, scripts }`. Un PDF senza modulo dà `fields: []`.
+
+- `fields`: i campi nell'ordine di tabulazione (pagina per pagina, l'ordine dei widget su ciascuna: `/Annots`, o per righe e per colonne con `/Tabs /R` e `/C`). Ogni campo è `{ name, kind, value, defaultValue, options, readOnly, required, multiline, password, comb, maxLen, multiSelect, editable, align, font, widgets }`:
+  - `name`: il nome completo (i `/T` del campo e dei suoi antenati uniti da `.`), la chiave di `fill_form`. Resta lo stesso quando un'operazione rinumera gli oggetti. Più widget con lo stesso nome sono un campo solo.
+  - `kind`: `"text"`, `"checkbox"`, `"radio"`, `"combo"` (menu), `"list"` (elenco), `"button"` (pulsante, senza valore) o `"signature"`.
+  - `value` e `defaultValue`: una stringa (per caselle e radio il nome dello stato acceso), un array di stringhe (un elenco a scelta multipla, sempre un array) o `null` (vuoto, spento).
+  - `options`: le scelte di menu ed elenchi, `[{ export, label }]`: il valore scritto nel file e quello mostrato.
+  - `align`: `"left"`, `"center"` o `"right"` (`/Q`); `font`: `{ family, bold, italic, size, color }`, il font standard con cui si disegna il campo secondo il suo `/DA` (`size` 0 = automatica, `color` `#rrggbb`).
+  - `widgets`: i riquadri sulle pagine, `[{ page, x, y, width, height, rotation, onState, hidden, background, border }]`, in frazioni della pagina come si vede (parte mostrata, `/Rotate` applicato, dall'alto a sinistra), come `list_images`. `rotation` sono i gradi in senso orario di cui il contenuto del campo è girato come si vede la pagina (0 = dritto: `/MK /R` e `/Rotate` insieme); `onState` lo stato acceso di quel widget, per caselle e radio; `background` e `border` i colori di `/MK`.
+- `xfa`: `"none"`, `"hybrid"` (XFA insieme ai campi AcroForm: `fill_form` toglie l'XFA, altrimenti i lettori XFA mostrerebbero i valori vecchi) o `"dynamic"` (solo XFA: niente da compilare qui).
+- `needAppearances`: `/NeedAppearances` è attivo.
+- `signed`: c'è un campo firma firmato. Ogni modifica riscrive il file e invalida la firma.
+- `scripts`: ci sono azioni o calcoli (`/AA`, `/CO`), che non vengono eseguiti.
+
+## `fill_form(file: Uint8Array, values: Record<string, FieldValue>): Promise<Uint8Array>`
+
+Compila il modulo. `values` va dai nomi completi ai valori: una stringa (testo, la scelta di un menu, lo stato acceso di una casella o di un radio), un array di stringhe (un elenco), `true`/`false` (una casella) o `null` (svuota, spegne). Si controlla tutto prima di scrivere: un nome sconosciuto, un campo in sola lettura, un pulsante o una firma, una scelta che il campo non ha (salvo un menu modificabile), un testo oltre `/MaxLen`, e non cambia niente.
+
+Scrive `/V` (testo in PDFDocEncoding, o UTF-16 se serve), `/AS` sui widget di caselle e radio, `/I` per gli elenchi, e **disegna gli aspetti** (`/AP /N`) dei campi compilati e di quelli che non ne hanno: `/NeedAppearances` non basta, molti lettori (e hayro, che fa le anteprime) lo ignorano. Il testo è in un font standard (Helvetica, Times o Courier, scelto dal `/DA`; Helvetica per font incorporati o sconosciuti) con WinAnsiEncoding: i caratteri fuori diventano `?` nell'aspetto, il valore in `/V` resta intero. Dimensione 0 = la più grande che sta (a capo nei campi multilinea); comb, password (asterischi), allineamento, sfondo e bordo di `/MK` e `/MK /R` sono rispettati. Un elenco disegna le righe visibili con le scelte evidenziate. Caselle e radio con i loro aspetti cambiano solo `/AS`; senza aspetti ricevono un segno ZapfDingbats (`/MK /CA`, o ✔ e ●). Un modulo XFA ibrido perde l'XFA.
 
 ## `read_outline(file: Uint8Array): Promise<OutlineEntry[]>`
 

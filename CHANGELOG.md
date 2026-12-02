@@ -10,6 +10,8 @@
 - `crop_pages(file, crops)`: crops pages (the `/CropBox`) to a box given as fractions of the page as shown, or shows the whole page again.
 - `page_boxes(file)`: every page's MediaBox and the part of it shown.
 - `optimize_pdf(file, options?)`: a lighter copy that loses nothing. Thumbnails and private application data go, old filters and unfiltered streams become Flate, identical objects (fonts, images, page contents) are stored once, and the file is saved with object streams. Reports what it did, whether the file is signed, and the fonts embedded whole. XMP metadata stays unless `removeXmp`.
+- `read_form(file)`: the PDF's form (AcroForm): every field in tab order with its full name, kind, value, options, flags, font and widgets (boxes as fractions of the page as shown), and whether the form also has XFA, is signed or has scripts.
+- `fill_form(file, values)`: fills fields by full name, writing `/V` and `/AS` and drawing the appearances of the fields filled and of those without one, in a standard font. Values are all checked first; a hybrid XFA form loses its XFA.
 - `PreviewDocument.page_text(page)` (`full` build): a page's text, each glyph with what it reads as and its box on the page as shown, invisible OCR text included.
 - `PreviewDocument.content_bounds(page)` (`full` build): where a page's content is, read off the page as drawn, for cropping white margins away.
 - `PreviewDocument.render_page_pixels(page, scale)` (`full` build): a page as raw RGBA pixels (`PagePixels`: `width`, `height`, `data`), for a page shown big without encoding and decoding a PNG.
