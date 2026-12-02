@@ -5,6 +5,8 @@ import {
   decrypt_pdf,
   encrypt_pdf,
   extract_image,
+  fill_form,
+  flatten_form,
   image_to_pdf,
   is_password_protected,
   list_images,
@@ -16,6 +18,7 @@ import {
   crop_pages,
   redact_pdf,
   page_boxes,
+  read_form,
   read_metadata,
   read_outline,
   read_permissions,
@@ -57,6 +60,8 @@ import type {
   AnnotationId,
   AssetId,
   ExtractedImage,
+  FieldValue,
+  FormField,
   HistoryAction,
   ImageBox,
   HistoryEntry,
@@ -71,6 +76,7 @@ import type {
   PageImage,
   PagePreview,
   PageRange,
+  PdfForm,
   PdfImages,
   PdfMetadata,
   ImageWatermarkOptions,
@@ -131,6 +137,7 @@ interface DocumentSnapshot {
   previewCache: Map<string, Uint8Array>;
   pendingMetadata: Map<MetadataField, string | null>;
   baselineMetadata: PdfMetadata | null;
+  pendingFieldValues: Map<string, FieldValue>;
   annotations: Map<AnnotationId, PageAnnotation>;
   removedImages: Set<string>;
   baselineImages: PdfImages | null;
@@ -227,6 +234,51 @@ function assertBox(box: { x: number; y: number; width: number; rotation: number;
   }
 }
 
+/** Same value, whatever the shape (arrays compared item by item). */
+function sameFieldValue(a: FieldValue, b: FieldValue): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * `value` as the engine will write it for `field` - a check box's `true` as
+ * its on state, an empty text as `null`, a list's choices as an array when
+ * it takes several - or an error for a value the field can't take, as
+ * `fill_form` would refuse it at commit time.
+ */
+function fieldValueFor(field: FormField, value: FieldValue): FieldValue {
+  const wrong = () => new Error(`valore non valido per il campo «${field.name}»: ${JSON.stringify(value)}`);
+  const states = field.widgets.map((widget) => widget.onState).filter((state): state is string => state !== null);
+  switch (field.kind) {
+    case "text":
+      if (value === null || value === "") return null;
+      if (typeof value !== "string") throw wrong();
+      if (field.maxLen !== null && [...value].length > field.maxLen) {
+        throw new Error(`il campo «${field.name}» accetta al massimo ${field.maxLen} caratteri`);
+      }
+      return value;
+    case "checkbox":
+    case "radio":
+      if (value === null || value === false || value === "Off") return null;
+      if (value === true && field.kind === "checkbox") return states[0] ?? "Yes";
+      if (typeof value === "string" && states.includes(value)) return value;
+      throw wrong();
+    case "combo":
+    case "list": {
+      const chosen = value === null || value === "" ? [] : typeof value === "string" ? [value] : value;
+      if (!Array.isArray(chosen) || chosen.some((item) => typeof item !== "string")) throw wrong();
+      if (chosen.length > 1 && !field.multiSelect) throw new Error(`il campo «${field.name}» accetta una sola scelta`);
+      const free = field.kind === "combo" && field.editable;
+      const missing = chosen.find((item) => !field.options.some((option) => option.export === item));
+      if (!free && field.options.length > 0 && missing !== undefined) {
+        throw new Error(`il campo «${field.name}» non ha la scelta «${missing}»`);
+      }
+      return field.multiSelect ? chosen : (chosen[0] ?? null);
+    }
+    default:
+      throw new Error(`il campo «${field.name}» non si compila (${field.kind})`);
+  }
+}
+
 function capitalize(word: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
@@ -283,6 +335,12 @@ export class PdfDocument {
   // Pending metadata edits, same idea as `rotations`/`deletions`: a field
   // present here overrides the baseline, `null` means "delete this key".
   private readonly pendingMetadata = new Map<MetadataField, string | null>();
+  /** Form values set and not applied yet, by full field name, as `fill_form` takes them (see `setFieldValue`). */
+  private readonly pendingFieldValues = new Map<string, FieldValue>();
+  /** The baseline's form, read once per baseline: keyed by the bytes, so any change to them reads it again. */
+  private formCache: { bytes: Uint8Array; form: Promise<PdfForm> } | null = null;
+  /** The last form read, for the pages a pending value shows on (see `pagesWithFieldEdits`). */
+  private lastForm: PdfForm | null = null;
   // Images placed on pages and not applied yet (see PageAnnotation), part of
   // the undoable state. The images themselves live in `assets`, which only
   // ever grows: an asset is immutable, so snapshots can share it, and one no
@@ -565,6 +623,7 @@ export class PdfDocument {
       this.rotations.size > 0 ||
       this.deletions.size > 0 ||
       this.pendingMetadata.size > 0 ||
+      this.pendingFieldValues.size > 0 ||
       this.annotationsById.size > 0 ||
       this.removedImages.size > 0 ||
       this.redactions.size > 0 ||
@@ -695,6 +754,7 @@ export class PdfDocument {
       previewCache: new Map(this.previewCache),
       pendingMetadata: new Map(this.pendingMetadata),
       baselineMetadata: this.baselineMetadata,
+      pendingFieldValues: new Map(this.pendingFieldValues),
       annotations: new Map(this.annotationsById),
       removedImages: new Set(this.removedImages),
       baselineImages: this.baselineImages,
@@ -730,6 +790,9 @@ export class PdfDocument {
     this.pendingMetadata.clear();
     for (const [field, value] of snapshot.pendingMetadata) this.pendingMetadata.set(field, value);
     this.baselineMetadata = snapshot.baselineMetadata;
+
+    this.pendingFieldValues.clear();
+    for (const [name, value] of snapshot.pendingFieldValues) this.pendingFieldValues.set(name, value);
 
     this.annotationsById.clear();
     for (const [id, annotation] of snapshot.annotations) this.annotationsById.set(id, annotation);
@@ -1224,18 +1287,166 @@ export class PdfDocument {
    */
   /**
    * The baseline with the pending edits that refer to its own page ids and
-   * coordinates applied: image removals first, then annotations (`pages`
+   * coordinates applied: form values first, then image removals, then annotations (`pages`
    * limits the annotations to those pages; removals elsewhere change
    * nothing the caller keeps).
    */
   private async editedBaseline(pages?: Set<PageId>): Promise<Uint8Array> {
     let bytes = this.bytes;
+    // Form values first: they name fields, not pages, and fill_form adds
+    // objects without renumbering, so what comes after still finds its own.
+    if (this.pendingFieldValues.size > 0) bytes = await fill_form(bytes, Object.fromEntries(this.pendingFieldValues));
     if (this.removedImages.size > 0) bytes = await remove_images(bytes, [...this.removedImages]);
     // Marks not applied yet are applied here: nothing is written with what
     // they cover still in it. After the removals (their ids are of this
     // baseline's images), before the annotations (put on top by the user).
     if (this.redactions.size > 0) bytes = (await redact_pdf(bytes, this.redactionAreas())).bytes;
     return this.annotatedBaseline(bytes, pages);
+  }
+
+  // --- Forms (AcroForm) -------------------------------------------------------
+
+  /** The baseline's form as the engine reads it, once per baseline. */
+  private readBaselineForm(): Promise<PdfForm> {
+    if (this.formCache?.bytes !== this.bytes) {
+      const bytes = this.bytes;
+      const form = read_form(bytes).then((read) => {
+        this.lastForm = read;
+        return read;
+      });
+      // A read that fails isn't kept: the next call tries again.
+      form.catch(() => {
+        if (this.formCache?.form === form) this.formCache = null;
+      });
+      this.formCache = { bytes, form };
+    }
+    return this.formCache.form;
+  }
+
+  /**
+   * The document's form: its fields in tab order, each with its value as
+   * it will be applied (pending edits included) and its widgets - boxes as
+   * fractions of the page as shown, on the pages still in the document.
+   * Read once per baseline, lazily, like `getImages`. A document without a
+   * form has no fields; one with only XFA (`xfa: "dynamic"`) has none to fill.
+   */
+  async getForm(): Promise<PdfForm> {
+    const baseline = await this.readBaselineForm();
+    const shown = new Set(this.order);
+    return {
+      ...baseline,
+      fields: baseline.fields.map((field) => ({
+        ...field,
+        value: this.pendingFieldValues.has(field.name) ? (this.pendingFieldValues.get(field.name) as FieldValue) : field.value,
+        widgets: field.widgets.filter((widget) => shown.has(widget.page)),
+      })),
+    };
+  }
+
+  /** The fields with a value set and not applied yet. */
+  pendingFieldNames(): Set<string> {
+    return new Set(this.pendingFieldValues.keys());
+  }
+
+  /** Pages showing a field with a pending value: their previews still show the old one. */
+  pagesWithFieldEdits(): Set<PageId> {
+    const pages = new Set<PageId>();
+    for (const field of this.lastForm?.fields ?? []) {
+      if (!this.pendingFieldValues.has(field.name)) continue;
+      for (const widget of field.widgets) pages.add(widget.page);
+    }
+    return pages;
+  }
+
+  /**
+   * Whether the file lets its form be filled in: not when it has
+   * restrictions (its own, kept, or those of the locked file it was
+   * unlocked from) allowing neither form filling nor annotations.
+   */
+  async canFillForm(): Promise<boolean> {
+    const permissions = await this.getOriginalPermissions();
+    return !permissions || permissions.fillForms || permissions.annotate || this.restrictionsDropped;
+  }
+
+  /**
+   * Sets a field's value (see `FieldValue`), as a pending edit applied by
+   * `commit()`/`exportBytes()` with `fill_form`, which also draws the
+   * field anew. Checked now as the engine will: an unknown or read-only
+   * field, a push button or a signature, a choice the field doesn't have,
+   * a text over its length, throw. Consecutive edits of the same field are
+   * one undo step (a field typed into letter by letter, or set on each
+   * change, undoes in one go); setting a field back to its value in the
+   * file is no pending edit.
+   */
+  async setFieldValue(name: string, value: FieldValue): Promise<void> {
+    if (!(await this.canFillForm())) throw new Error("il file non permette di compilare il modulo");
+    const field = (await this.readBaselineForm()).fields.find((candidate) => candidate.name === name);
+    if (!field) throw new Error(`il modulo non ha il campo «${name}»`);
+    if (field.readOnly) throw new Error(`il campo «${name}» è in sola lettura`);
+    const next = fieldValueFor(field, value);
+    const current = this.pendingFieldValues.has(name) ? (this.pendingFieldValues.get(name) as FieldValue) : field.value;
+    if (sameFieldValue(next, current)) return;
+
+    const continuing =
+      this.currentAction.type === "fillField" &&
+      this.currentAction.params.name === name &&
+      this.undoStack.length > 0 &&
+      this.redoStack.length === 0;
+    if (continuing) {
+      // Same step, new state: not what was saved any more.
+      this.revision = nextRevision++;
+    } else {
+      this.pushUndo(`Compila «${name}»`, { type: "fillField", params: { name } });
+    }
+    if (sameFieldValue(next, field.value)) this.pendingFieldValues.delete(name);
+    else this.pendingFieldValues.set(name, next);
+  }
+
+  /** Drops a field's pending value (one undo step): it shows what the file has again. */
+  resetFieldValue(name: string): void {
+    if (!this.pendingFieldValues.has(name)) return;
+    this.pushUndo(`Ripristina «${name}»`, { type: "resetField", params: { name } });
+    this.pendingFieldValues.delete(name);
+  }
+
+  /**
+   * Flattens the form - the fields named, all of them when absent - right
+   * away, like a watermark: their pending values are applied, they are
+   * drawn into their pages as they look, and they stop being fields (the
+   * form goes when none is left). One undo step; the previews of their
+   * pages are drawn again. The other fields' pending values stay pending.
+   */
+  async flattenForm(names?: string[]): Promise<void> {
+    const form = await this.readBaselineForm();
+    const targets = names ? [...new Set(names)] : form.fields.map((field) => field.name);
+    const unknown = targets.find((name) => !form.fields.some((field) => field.name === name));
+    if (unknown !== undefined) throw new Error(`il modulo non ha il campo «${unknown}»`);
+    if (targets.length === 0) return;
+    const wanted = new Set(targets);
+    const pages = new Set(
+      form.fields.filter((field) => wanted.has(field.name)).flatMap((field) => field.widgets.map((widget) => widget.page)),
+    );
+
+    const before = this.snapshot();
+    const pending = targets.filter((name) => this.pendingFieldValues.has(name));
+    let bytes = this.bytes;
+    if (pending.length > 0) {
+      const values = pending.map((name) => [name, this.pendingFieldValues.get(name) as FieldValue]);
+      bytes = await fill_form(bytes, Object.fromEntries(values));
+    }
+    this.bytes = await flatten_form(bytes, names ? targets : null);
+    for (const name of pending) this.pendingFieldValues.delete(name);
+    this.baselineImages = null;
+    for (const page of pages) {
+      for (const cached of [...this.previewCache.keys()]) {
+        if (cached.startsWith(`${page}:`)) this.previewCache.delete(cached);
+      }
+    }
+    this.recordSnapshot(
+      before,
+      names ? `Appiattisci ${targets.length === 1 ? `«${targets[0]}»` : `${targets.length} campi`}` : "Appiattisci modulo",
+      { type: "flattenForm", params: { count: targets.length } },
+    );
   }
 
   // --- Images already in the PDF -------------------------------------------
@@ -2212,7 +2423,12 @@ export class PdfDocument {
     // A photo page keeps its photo through the commit only if it comes out
     // as its photo alone: rotations, annotations and removals get written
     // into the page, and making it again from the JPEG would lose them.
-    const changed = new Set([...this.pagesWithAnnotations(), ...this.pagesWithImageRemovals(), ...this.rotations.keys()]);
+    const changed = new Set([
+      ...this.pagesWithAnnotations(),
+      ...this.pagesWithImageRemovals(),
+      ...this.pagesWithFieldEdits(),
+      ...this.rotations.keys(),
+    ]);
     const photos = new Map<PageId, PhotoSource>();
     this.allPageIds()
       .filter((id) => !this.deletions.has(id))
@@ -2229,6 +2445,7 @@ export class PdfDocument {
     this.rotations.clear();
     this.deletions.clear();
     this.pendingMetadata.clear();
+    this.pendingFieldValues.clear();
     this.annotationsById.clear();
     this.removedImages.clear();
     this.redactions.clear();

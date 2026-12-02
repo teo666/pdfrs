@@ -316,6 +316,7 @@
         <button type="button" class="tab" data-target="panel-nup">Multipagina</button>
         <button type="button" class="tab" data-target="panel-booklet">Libretto</button>
         <button type="button" class="tab" data-target="panel-annota">Annota</button>
+        <button type="button" class="tab" data-target="panel-forms">Moduli</button>
         <button type="button" class="tab" data-target="panel-editor">Editor</button>
       </nav>
 
@@ -438,6 +439,19 @@
             <button id="annota-run" type="button">Applica annotazioni</button>
           </div>
           <div class="status" id="annota-status"></div>
+        </section>
+
+        <section class="panel" id="panel-forms">
+          <h2>Moduli</h2>
+          <div class="dropzone" id="forms-drop">Trascina un PDF con un modulo qui, o clicca per scegliere</div>
+          <input type="file" id="forms-input" accept="application/pdf" hidden />
+          <div class="hint" id="forms-filename">Nessun file selezionato</div>
+          <div class="forms-fields" id="forms-fields"></div>
+          <div class="row">
+            <button id="forms-fill" type="button">Compila e scarica</button>
+            <button id="forms-flatten" type="button">Compila, appiattisci e scarica</button>
+          </div>
+          <div class="status" id="forms-status"></div>
         </section>
 
         <section class="panel" id="panel-nup">

@@ -61,6 +61,7 @@ async function main() {
   const twoPagesBytes = await readFixture("two_pages.pdf");
   const onePageBytes = await readFixture("one_page.pdf");
   const photoJpgBytes = await readFixture("photo.jpg");
+  const formsBytes = await readFixture("forms.pdf");
 
   const results = {};
 
@@ -2511,6 +2512,95 @@ async function main() {
     },
     fourPagesBytes,
   );
+
+  // --- Forms: values pending and undoable, one step per field edited in a
+  // row, applied by commit (with a reorder) and by exportPages; flattening
+  // right away; the same form inserted twice keeps two sets of fields.
+  results["forms: getForm, setFieldValue, commit, flattenForm, insertPages"] = await page.evaluate(async (bytes) => {
+    const { PdfDocument } = window.__pdfModel;
+    const doc = await PdfDocument.open(new Uint8Array(bytes));
+    const valueOf = async (target, name) => (await target.getForm()).fields.find((f) => f.name === name)?.value;
+    const throws = async (fn) => {
+      try {
+        await fn();
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    const form = await doc.getForm();
+    const names = form.fields.map((f) => f.name).join(",");
+    const data = form.fields.find((f) => f.name === "data");
+
+    await doc.setFieldValue("nome", "M");
+    await doc.setFieldValue("nome", "Ma");
+    await doc.setFieldValue("nome", "Mario");
+    const oneStep = doc.history().length === 2 && doc.history().at(-1).label === "Compila «nome»";
+    await doc.setFieldValue("privacy", true);
+    await doc.setFieldValue("lingue", ["it", "de"]);
+    await doc.setFieldValue("taglia", "M"); // what the file already has: no edit
+    const pending = [...doc.pendingFieldNames()].sort().join(",");
+    const shown = (await valueOf(doc, "privacy")) === "Si" && (await valueOf(doc, "nome")) === "Mario";
+    const refused =
+      (await throws(() => doc.setFieldValue("codice", "x"))) &&
+      (await throws(() => doc.setFieldValue("paese", "es"))) &&
+      (await throws(() => doc.setFieldValue("cap", "123456"))) &&
+      (await throws(() => doc.setFieldValue("nessuno", "x")));
+
+    doc.undo(); // lingue
+    const undone = !doc.pendingFieldNames().has("lingue") && doc.hasPendingChanges();
+    doc.redo();
+
+    // Exported pages carry the values.
+    const exported = await PdfDocument.open(await doc.exportPages([1]));
+    const exportedOk = (await valueOf(exported, "nome")) === "Mario" && (await exported.getForm()).fields.length === 11;
+
+    // Commit with page 2 moved in front: the values are written, both pages kept.
+    doc.movePage(2, 0);
+    await doc.commit();
+    const after = await doc.getForm();
+    const committed =
+      (await valueOf(doc, "nome")) === "Mario" &&
+      JSON.stringify(await valueOf(doc, "lingue")) === JSON.stringify(["it", "de"]) &&
+      doc.pendingFieldNames().size === 0 &&
+      // The old page 2, now first, holds only "data": first in tab order.
+      after.fields[0].name === "data" &&
+      after.fields[0].widgets.map((w) => w.page).join(",") === "1,2";
+
+    // The same form inserted again: its fields come in renamed, ours stay.
+    await doc.setFieldValue("email", "a@b.it");
+    await doc.insertPages(new Uint8Array(bytes));
+    const doubled = await doc.getForm();
+    const inserted =
+      doubled.fields.length === 22 &&
+      doubled.fields.some((f) => f.name === "nome_2" && f.value === null) &&
+      (await valueOf(doc, "email")) === "a@b.it";
+
+    // Flattening: right away, one step, the pending values drawn.
+    await doc.flattenForm();
+    const flat = await doc.getForm();
+    const flattened =
+      flat.fields.length === 0 && doc.pendingFieldNames().size === 0 && doc.history().at(-1).label === "Appiattisci modulo";
+    doc.undo();
+    const back = (await doc.getForm()).fields.length === 22 && doc.pendingFieldNames().has("email");
+
+    const checks = {
+      names: names === "nome,email,note,cap,codice,privacy,taglia,newsletter,paese,lingue,data",
+      widgets: data.widgets.length === 2 && data.widgets[1].page === 2 && data.widgets[1].rotation === 0,
+      oneStep,
+      pending: pending === "lingue,nome,privacy",
+      shown,
+      refused,
+      undone,
+      exportedOk,
+      committed,
+      inserted,
+      flattened,
+      back,
+    };
+    const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
+    return failed.length === 0 || failed.join(", ");
+  }, formsBytes);
 
   results["no console/page errors"] = consoleErrors.length === 0;
 
